@@ -4,15 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <link rel="icon" href="data:,">
-<title>순천 신대지구 산책 — 3D Web Walk</title>
+<title>순천 신대지구 산책 v2 — Photorealistic 3D Web Walk</title>
 <link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./libs/three/three.module.min.js",
+    "three/addons/": "./libs/three/jsm/"
+  }
+}
+</script>
 </head>
 <body>
 <div id="app">
-  <canvas id="world" aria-label="순천 신대지구 3D 산책 화면"></canvas>
+  <canvas id="world" aria-label="순천 신대지구 실사 3D 산책 화면"></canvas>
 
   <div id="hud">
-    <!-- Top Left: Brand & Location -->
     <header class="top-left">
       <div class="brand-pill">
         <span class="brand-dot"></span>
@@ -23,7 +30,6 @@
       </div>
     </header>
 
-    <!-- Top Right: Controls + Minimap -->
     <aside class="top-right">
       <div class="ctrl-bar">
         <button id="btnTime" class="pill-btn" type="button" aria-label="낮과 밤 전환">
@@ -37,13 +43,11 @@
       </div>
     </aside>
 
-    <!-- Landmark Popup -->
     <div id="placePopup" class="popup" hidden>
       <div class="popup-title">이동할 장소</div>
       <div id="placeList" class="place-list"></div>
     </div>
 
-    <!-- Touch Joystick (Bottom Left) -->
     <div id="joyZone" class="joy-zone" aria-label="이동 조이스틱">
       <div class="joy-base">
         <div class="joy-ring"></div>
@@ -51,35 +55,25 @@
       </div>
     </div>
 
-    <!-- Touch Run Button (Bottom Right) -->
     <div id="actionZone" class="action-zone">
       <button id="btnRun" class="run-btn" type="button" aria-pressed="false">달리기</button>
     </div>
 
-    <!-- Bottom Center: PC Hint & Attribution -->
     <footer class="bottom-bar">
       <div class="pc-hint">WASD 이동 · Shift 달리기 · 드래그 시점</div>
       <div class="attrib">지도 데이터 © OpenStreetMap 기여자</div>
     </footer>
   </div>
 
-  <!-- Loading Overlay -->
   <div id="loader">
     <div class="loader-card">
       <div class="loader-title">순천 신대지구 3D</div>
-      <div id="loaderMsg" class="loader-msg">지도 데이터를 불러오는 중...</div>
+      <div id="loaderMsg" class="loader-msg">실사 에셋을 불러오는 중...</div>
       <div class="loader-bar"><div id="loaderFill"></div></div>
     </div>
   </div>
 </div>
 
-<script src="js/three.min.js"></script>
-<script src="js/GLTFLoader.js"></script>
-<script src="js/textures.js"></script>
-<script src="js/world.js"></script>
-<script src="js/player.js"></script>
-<script src="js/traffic.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/main.js"></script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>

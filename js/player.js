@@ -1,192 +1,199 @@
-(function() {
-  window.SindaePlayer = class SindaePlayer {
-    constructor(scene, world, spawn) {
-      this.scene = scene;
-      this.world = world;
-      this.root = new THREE.Group();
-      this.root.position.set(spawn.x, 0, spawn.z);
-      this.scene.add(this.root);
+import * as THREE from 'three';
 
-      this.yaw = spawn.yaw || 0;
-      this.model = null;
-      this.bones = {};
-      this.restPose = {};
-      this.animPhase = 0;
-      this.speed = 0;
-      this.isRunning = false;
+export class PlayerController {
+  constructor(scene, camera, gltfLoader, spawn) {
+    this.scene = scene;
+    this.camera = camera;
+    this.gltfLoader = gltfLoader;
+    this.root = new THREE.Group();
+    this.root.position.set(spawn.x, 0, spawn.z);
+    this.scene.add(this.root);
 
-      // Camera orbit state
-      this.camYaw = this.yaw + Math.PI; // behind player
-      this.camPitch = 0.16;
-      this.camDist = 5.4;
-      this.camTarget = new THREE.Vector3(spawn.x, 1.45, spawn.z);
+    this.yaw = spawn.yaw || 0;
+    this.camYaw = this.yaw;
+    this.camPitch = 0.22;
+    this.camDist = 4.5;
+    this.running = false;
+    this.moveInput = { x: 0, y: 0 };
+    this.keys = {};
+    this.mixer = null;
+    this.actions = {};
+    this.activeAction = null;
+    this.overrideCamera = null;
+    this.animOverride = null;
 
-      // Soft contact shadow disc under player
-      const shGeo = new THREE.CircleGeometry(0.52, 20);
-      shGeo.rotateX(-Math.PI / 2);
-      const shMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false });
-      this.shadowDisc = new THREE.Mesh(shGeo, shMat);
-      this.shadowDisc.position.y = 0.055;
-      this.root.add(this.shadowDisc);
+    // Soft radial contact shadow under hero's feet
+    const sc = document.createElement('canvas'); sc.width = 64; sc.height = 64;
+    const sg = sc.getContext('2d');
+    const gr = sg.createRadialGradient(32, 32, 4, 32, 32, 30);
+    gr.addColorStop(0, 'rgba(0,0,0,0.48)');
+    gr.addColorStop(0.55, 'rgba(0,0,0,0.18)');
+    gr.addColorStop(1, 'rgba(0,0,0,0.0)');
+    sg.fillStyle = gr; sg.fillRect(0, 0, 64, 64);
+    const shGeo = new THREE.CircleGeometry(0.58, 24);
+    shGeo.rotateX(-Math.PI / 2);
+    const shMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false });
+    this.shadowDisc = new THREE.Mesh(shGeo, shMat);
+    this.shadowDisc.position.y = 0.045;
+    this.root.add(this.shadowDisc);
+
+    // Subtle warm local street-fill light active at night so hero & nearby sidewalk read clearly!
+    this.nightFill = new THREE.PointLight(0xffe0b2, 0.0, 22, 1.3);
+    this.nightFill.position.set(0, 3.2, 1.6);
+    this.root.add(this.nightFill);
+
+    this._bindKeyboard();
+  }
+
+  setNight(isNight) {
+    this.nightFill.intensity = isNight ? 3.6 : 0.0;
+  }
+
+  _bindKeyboard() {
+    window.addEventListener('keydown', (e) => {
+      this.keys[e.code] = true;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.running = true;
+    });
+    window.addEventListener('keyup', (e) => {
+      this.keys[e.code] = false;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.running = false;
+    });
+  }
+
+  async loadModel() {
+    const gltf = await this.gltfLoader.loadAsync('./models/jeonha_v2.glb');
+    this.model = gltf.scene;
+    const box = new THREE.Box3().setFromObject(this.model);
+    const h = box.max.y - box.min.y;
+    if (h > 0.1) {
+      const s = 1.72 / h;
+      this.model.scale.setScalar(s);
+      box.setFromObject(this.model);
+      this.model.position.y = -box.min.y;
     }
-
-    async loadModel() {
-      const LoaderCtor = THREE.GLTFLoader || (window.TX && window.TX.GLTFLoader) || window.GLTFLoader;
-      const loader = new LoaderCtor();
-      const gltf = await new Promise((resolve, reject) => {
-        loader.load('models/jeonha_casual.glb', resolve, undefined, reject);
-      });
-      this.model = gltf.scene;
-      this.model.traverse(obj => {
-        if (obj.isMesh) {
-          obj.castShadow = true;
-          obj.receiveShadow = false;
-          obj.frustumCulled = false;
+    this.model.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+        if (o.material && o.material.name && (o.material.name.includes('Top_') || o.material.name.includes('Trim_'))) { o.material.roughness = 0.96; o.material.envMapIntensity = 0.42; }
+        const m = o.material;
+        if (m && (m.name || '').includes('HairStrands')) {
+          m.alphaTest = 0.04;
+          m.transparent = true;
+          m.side = THREE.DoubleSide;
+          m.depthWrite = true;
+          m.roughness = 0.56;
         }
-        if (obj.isBone) {
-          this.bones[obj.name] = obj;
-          this.restPose[obj.name] = {
-            rx: obj.rotation.x, ry: obj.rotation.y, rz: obj.rotation.z,
-            py: obj.position.y,
-          };
-        }
-      });
-
-      // Normalize height to ~1.76m and seat feet cleanly at y=0
-      const box = new THREE.Box3().setFromObject(this.model);
-      const h = box.max.y - box.min.y;
-      const scale = h > 0.1 ? (1.76 / h) : 1.0;
-      this.model.scale.setScalar(scale);
-      this.model.updateMatrixWorld(true);
-      const box2 = new THREE.Box3().setFromObject(this.model);
-      this.model.position.y = -box2.min.y + 0.03;
-      this.root.add(this.model);
-      this.root.rotation.y = this.yaw;
-    }
-
-    teleport(x, z, yaw) {
-      this.root.position.set(x, 0, z);
-      this.yaw = yaw || 0;
-      this.root.rotation.y = this.yaw;
-      this.camYaw = this.yaw + Math.PI;
-      this.camTarget.set(x, 1.45, z);
-    }
-
-    update(dt, input, camera) {
-      // input: { mx, mz, run } in camera-local screen space (mx: right, mz: forward)
-      const mag = Math.min(1, Math.hypot(input.mx, input.mz));
-      const wantRun = Boolean(input.run) && mag > 0.15;
-      this.isRunning = wantRun;
-
-      const maxSpd = wantRun ? 9.2 : 4.2;
-      const targetSpd = mag * maxSpd;
-      this.speed += (targetSpd - this.speed) * Math.min(1, dt * 12);
-
-      if (mag > 0.08) {
-        // Camera forward on XZ plane
-        const fwdX = -Math.sin(this.camYaw);
-        const fwdZ = -Math.cos(this.camYaw);
-        const rightX = Math.cos(this.camYaw);
-        const rightZ = -Math.sin(this.camYaw);
-        const wx = fwdX * input.mz + rightX * input.mx;
-        const wz = fwdZ * input.mz + rightZ * input.mx;
-        const wl = Math.hypot(wx, wz) || 1;
-        const ux = wx / wl, uz = wz / wl;
-
-        // Smoothly rotate character toward movement direction
-        const targetYaw = Math.atan2(ux, uz);
-        let diff = targetYaw - this.yaw;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        this.yaw += diff * Math.min(1, dt * 11);
-        this.root.rotation.y = this.yaw;
-
-        // Move with building collision sliding
-        const step = this.speed * dt;
-        const curX = this.root.position.x, curZ = this.root.position.z;
-        const nx = curX + ux * step;
-        const nz = curZ + uz * step;
-        if (!this.world.collidesBuilding(nx, nz, 0.65)) {
-          this.root.position.x = nx;
-          this.root.position.z = nz;
-        } else if (!this.world.collidesBuilding(nx, curZ, 0.65)) {
-          this.root.position.x = nx;
-        } else if (!this.world.collidesBuilding(curX, nz, 0.65)) {
-          this.root.position.z = nz;
-        }
-
-        // Clamp inside Sindae district bounds
-        const b = this.world.manifest.bounds;
-        this.root.position.x = Math.max(b.minx + 10, Math.min(b.maxx - 10, this.root.position.x));
-        this.root.position.z = Math.max(b.minz + 10, Math.min(b.maxz - 10, this.root.position.z));
       }
+    });
+    this.root.add(this.model);
 
-      // Animate skeleton
-      this.animateBones(dt);
+    if (gltf.animations && gltf.animations.length) {
+      this.mixer = new THREE.AnimationMixer(this.model);
+      for (const clip of gltf.animations) {
+        const key = clip.name.toLowerCase();
+        if (key.includes('idle')) this.actions.idle = this.mixer.clipAction(clip);
+        else if (key.includes('walk')) this.actions.walk = this.mixer.clipAction(clip);
+        else if (key.includes('run')) this.actions.run = this.mixer.clipAction(clip);
+      }
+      this._play('idle');
+      this.mixer.update(0.016);
+    }
+    this.root.rotation.y = this.yaw;
+    this.updateCamera(0);
+  }
 
-      // Smooth 3rd-person orbit camera
-      const px = this.root.position.x, pz = this.root.position.z;
-      this.camTarget.x += (px - this.camTarget.x) * Math.min(1, dt * 10);
-      this.camTarget.z += (pz - this.camTarget.z) * Math.min(1, dt * 10);
-      this.camTarget.y = 1.62;
+  setAnimOverride(name, timeSec = 0) {
+    if (!name) {
+      this.animOverride = null;
+      this._play('idle');
+      return;
+    }
+    const act = this.actions[name.toLowerCase()];
+    if (!act || !this.mixer) return;
+    this.animOverride = { name: name.toLowerCase(), timeSec };
+    for (const a of Object.values(this.actions)) {
+      if (a !== act) a.stop();
+    }
+    act.reset().play();
+    act.paused = true;
+    act.time = timeSec;
+    this.activeAction = act;
+    this.mixer.update(0);
+  }
 
-      const cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch);
-      const camX = this.camTarget.x + Math.sin(this.camYaw) * cp * this.camDist;
-      const camY = Math.max(0.8, this.camTarget.y + sp * this.camDist);
-      const camZ = this.camTarget.z + Math.cos(this.camYaw) * cp * this.camDist;
-      camera.position.set(camX, camY, camZ);
-      camera.lookAt(this.camTarget);
+  _play(name) {
+    if (this.animOverride) return;
+    const next = this.actions[name] || this.actions.idle;
+    if (!next || next === this.activeAction) return;
+    if (this.activeAction) this.activeAction.fadeOut(0.18);
+    next.reset().fadeIn(0.18).play();
+    this.activeAction = next;
+  }
+
+  teleport(x, z, yaw = 0) {
+    this.root.position.set(x, 0, z);
+    this.yaw = yaw;
+    this.camYaw = yaw;
+    this.root.rotation.y = yaw;
+  }
+
+  update(dt, world) {
+    let ix = this.moveInput.x;
+    let iy = this.moveInput.y;
+    if (this.keys['KeyW'] || this.keys['ArrowUp']) iy += 1;
+    if (this.keys['KeyS'] || this.keys['ArrowDown']) iy -= 1;
+    if (this.keys['KeyD'] || this.keys['ArrowRight']) ix += 1;
+    if (this.keys['KeyA'] || this.keys['ArrowLeft']) ix -= 1;
+
+    const mag = Math.hypot(ix, iy);
+    if (mag > 0.05) {
+      const nx = ix / Math.max(1, mag);
+      const ny = iy / Math.max(1, mag);
+      const fwdX = Math.sin(this.camYaw), fwdZ = Math.cos(this.camYaw);
+      const rgtX = -fwdZ, rgtZ = fwdX;
+      const dirX = fwdX * ny + rgtX * nx;
+      const dirZ = fwdZ * ny + rgtZ * nx;
+      const speed = this.running ? 6.4 : 2.8;
+      const tx = this.root.position.x + dirX * speed * dt;
+      const tz = this.root.position.z + dirZ * speed * dt;
+      if (!world.collides(tx, this.root.position.z)) this.root.position.x = tx;
+      if (!world.collides(this.root.position.x, tz)) this.root.position.z = tz;
+      const targetYaw = Math.atan2(dirX, dirZ);
+      let diff = targetYaw - this.yaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.yaw += diff * Math.min(1, dt * 10);
+      this.root.rotation.y = this.yaw;
+      this._play(this.running ? 'run' : 'walk');
+    } else {
+      this._play('idle');
     }
 
-    animateBones(dt) {
-      if (!this.model) return;
-      const spdNorm = Math.min(1, this.speed / 4.2);
-      const runBlend = Math.max(0, Math.min(1, (this.speed - 4.2) / 4.5));
-      const freq = this.speed > 0.25 ? (7.2 + runBlend * 4.4) : 1.8;
-      this.animPhase += dt * freq;
-
-      const s = Math.sin(this.animPhase);
-      const c = Math.cos(this.animPhase);
-
-      const setR = (name, rx, ry, rz) => {
-        const b = this.bones[name], r = this.restPose[name];
-        if (!b || !r) return;
-        b.rotation.set(r.rx + rx, r.ry + ry, r.rz + rz);
-      };
-
-      if (this.speed > 0.25) {
-        const legAmp = (0.48 + runBlend * 0.42) * spdNorm;
-        const armAmp = (0.42 + runBlend * 0.48) * spdNorm;
-        const lean = 0.06 + runBlend * 0.14;
-        const bob = Math.abs(c) * (0.045 + runBlend * 0.06);
-
-        if (this.bones.hips && this.restPose.hips) {
-          this.bones.hips.position.y = this.restPose.hips.py + bob;
-        }
-        setR('torso', lean, s * 0.08 * spdNorm, 0);
-        setR('neck', -lean * 0.5, -s * 0.04 * spdNorm, 0);
-
-        setR('hp_L', s * legAmp, 0, 0);
-        setR('kn_L', Math.max(0, -c) * (0.35 + runBlend * 0.65) * spdNorm, 0, 0);
-        setR('hp_R', -s * legAmp, 0, 0);
-        setR('kn_R', Math.max(0, c) * (0.35 + runBlend * 0.65) * spdNorm, 0, 0);
-
-        setR('sh_L', -s * armAmp, 0, 0.08);
-        setR('el_L', -(0.22 + runBlend * 0.55 + Math.max(0, s) * 0.3) * spdNorm, 0, 0);
-        setR('sh_R', s * armAmp, 0, -0.08);
-        setR('el_R', -(0.22 + runBlend * 0.55 + Math.max(0, -s) * 0.3) * spdNorm, 0, 0);
+    if (this.mixer) {
+      if (this.animOverride) {
+        if (this.activeAction) this.activeAction.time = this.animOverride.timeSec;
+        this.mixer.update(0);
       } else {
-        // Gentle idle breathing
-        if (this.bones.hips && this.restPose.hips) {
-          this.bones.hips.position.y = this.restPose.hips.py + s * 0.012;
-        }
-        setR('torso', s * 0.015, 0, 0);
-        setR('neck', -s * 0.01, Math.sin(this.animPhase * 0.4) * 0.04, 0);
-        setR('hp_L', 0, 0, 0); setR('kn_L', 0, 0, 0);
-        setR('hp_R', 0, 0, 0); setR('kn_R', 0, 0, 0);
-        setR('sh_L', 0, 0, 0.05); setR('el_L', -0.08, 0, 0);
-        setR('sh_R', 0, 0, -0.05); setR('el_R', -0.08, 0, 0);
+        this.mixer.update(dt);
       }
     }
-  };
-})();
+    this.updateCamera(dt);
+  }
+
+  updateCamera() {
+    if (this.overrideCamera) {
+      const { pos, look } = this.overrideCamera;
+      this.camera.position.set(pos[0], pos[1], pos[2]);
+      this.camera.lookAt(look[0], look[1], look[2]);
+      return;
+    }
+    const px = this.root.position.x, pz = this.root.position.z;
+    const h = Math.sin(this.camPitch) * this.camDist;
+    const d = Math.cos(this.camPitch) * this.camDist;
+    const cx = px - Math.sin(this.camYaw) * d;
+    const cz = pz - Math.cos(this.camYaw) * d;
+    this.camera.position.set(cx, 1.55 + h, cz);
+    this.camera.lookAt(px, 1.32, pz);
+  }
+}
