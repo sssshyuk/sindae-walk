@@ -6,7 +6,7 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { finish, cascades } from './finish.js';
 
 import { createMaterialLibrary } from './materials.js';
 import { WorldBuilder } from './world.js';
@@ -36,7 +36,7 @@ const scene = new THREE.Scene();
 const dayFogCol = new THREE.Color(0xc2d2e2);
 const nightFogCol = new THREE.Color(0x14223a);
 scene.background = dayFogCol.clone();
-scene.fog = new THREE.FogExp2(dayFogCol.getHex(), 0.00125);
+scene.fog = new THREE.FogExp2(dayFogCol.getHex(), 0.0036);
 
 const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.25, 1100);
 
@@ -44,10 +44,10 @@ const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerH
 const hemi = new THREE.HemisphereLight(0xe6f0fc, 0x847d75, 1.08);
 scene.add(hemi);
 
-const fillLight = new THREE.DirectionalLight(0xf2f6ff, 1.15);
+const fillLight = new THREE.DirectionalLight(0xf2f6ff, 0.42);
 fillLight.position.set(-75, 55, -80);
 scene.add(fillLight);
-const sun = new THREE.DirectionalLight(0xfff4e2, 1.18);
+const sun = new THREE.DirectionalLight(0xfff4e2, 2.05);
 sun.position.set(85, 125, 55);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -70,8 +70,7 @@ composer.addPass({
   setSize() {}
 });
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.14, 0.45, 0.92);
-composer.addPass(bloomPass);
-composer.addPass(new OutputPass());
+const setEffects = finish(composer, scene, camera, bloomPass);
 
 const draco = new DRACOLoader().setDecoderPath('./libs/draco/');
 const gltfLoader = new GLTFLoader().setDRACOLoader(draco);
@@ -118,7 +117,7 @@ try {
     player.loadModel(),
     traffic.loadTemplates(),
   ]);
-  traffic.spawnNear(world, manifest.spawn.x, manifest.spawn.z);
+  traffic.spawnNear(world, manifest.spawn.x, manifest.spawn.z, player.shadowDisc);
 
   let isNight = false;
   let ui = null;
@@ -129,10 +128,11 @@ try {
     const isCoarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     const isMobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
     // Fold (884x1104) and phones (390x844, 844x390) default to 'low'; Desktop (>1024w & >600h) defaults to 'high'
-    if (w <= 1024 || h <= 560 || isCoarse || isMobileUA) return 'low';
+    if (w <= 1024 || h <= 560 || isCoarse || isMobileUA) return 'medium';
     return 'high';
   }
 
+  const shadows = cascades(scene, camera, sun);
   let qualityTier = detectDefaultTier();
   let qualityReason = 'viewport-default';
   let fpsAutoDowngraded = false;
@@ -149,14 +149,17 @@ try {
       world.setRoadReflectorVisible(isNight);
       mats.setQualityTier('high');
     } else {
-      renderer.setPixelRatio(Math.min(dpr, 1.0));
+      renderer.setPixelRatio(Math.min(dpr, tier === 'medium' ? 1.15 : 0.8));
       // On FPS auto-downgrade, disable shadows too; on mobile/fold default keep lightweight shadows off for crisp FPS
       sun.castShadow = false;
       renderer.shadowMap.enabled = false;
       world.setRoadReflectorVisible(false);
-      mats.setQualityTier('low');
+      mats.setQualityTier(tier);
     }
     renderer.setSize(window.innerWidth, window.innerHeight, false);
+    setEffects(tier);
+    shadows.enable(tier === 'high');
+    composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(window.innerWidth, window.innerHeight);
     console.log(`[QualityTier] tier=${qualityTier} reason=${qualityReason} viewport=${window.innerWidth}x${window.innerHeight} planarRefl=${isNight && qualityTier === 'high'} shadows=${sun.castShadow} dpr=${renderer.getPixelRatio().toFixed(2)}`);
   }
@@ -169,14 +172,15 @@ try {
     player.setNight(night);
     world.setRoadReflectorVisible(night && qualityTier === 'high');
     if (ui && ui.setNightUI) ui.setNightUI(night);
-    fillLight.intensity = night ? 0.38 : 1.15;
+    fillLight.intensity = night ? 0.38 : 0.42;
     if (night) {
       if (!nightEnv) nightEnv = await loadHdri('./hdri/night.hdr').catch(() => null);
+      if (!isNight) return;
       scene.environment = nightEnv || dayEnv;
       scene.background = nightFogCol;
       scene.environmentIntensity = 0.68;
       scene.fog.color.copy(nightFogCol);
-      scene.fog.density = 0.0014;
+      scene.fog.density = 0.0042;
       sun.intensity = 0.85;
       sun.color.setHex(0x9ab8f0);
       hemi.intensity = 1.10;
@@ -190,8 +194,8 @@ try {
       scene.background = dayEnv || dayFogCol;
       scene.environmentIntensity = 0.75;
       scene.fog.color.copy(dayFogCol);
-      scene.fog.density = 0.00125;
-      sun.intensity = 1.18;
+      scene.fog.density = 0.0036;
+      sun.intensity = 2.05;
       sun.color.setHex(0xfff4e2);
       hemi.intensity = 1.08;
       hemi.color.setHex(0xe4effc);
@@ -290,7 +294,10 @@ try {
   let chunkTimer = 0;
   let fpsFrameCount = 0;
   let fpsWindowStart = performance.now();
-  let lowFpsStrikes = 0;
+  document.addEventListener('visibilitychange', () => {
+    fpsWindowStart = last = performance.now();
+    fpsFrameCount = 0;
+  });
 
   function animate(now) {
     requestAnimationFrame(animate);
@@ -304,19 +311,14 @@ try {
       measuredAvgFps = Number((fpsFrameCount / elapsedSec).toFixed(1));
       fpsFrameCount = 0;
       fpsWindowStart = now;
-      if (qualityTier === 'high' && measuredAvgFps < 24) {
-        lowFpsStrikes++;
-        if (lowFpsStrikes >= 1) {
-          fpsAutoDowngraded = true;
-          applyQualityTier('low', `auto-fps-downgrade(${measuredAvgFps}fps)`);
-        }
-      } else {
-        lowFpsStrikes = 0;
+      if (qualityTier !== 'low' && measuredAvgFps < 30) {
+        fpsAutoDowngraded = true;
+        applyQualityTier(qualityTier === 'high' ? 'medium' : 'low', `auto-fps-downgrade(${measuredAvgFps}fps)`);
       }
     }
 
     player.update(dt, world);
-    traffic.update(dt);
+    traffic.update(dt, player.root.position, qualityTier);
     if (ui && ui.update) ui.update(); else if (ui && ui.drawMinimap) ui.drawMinimap();
 
     sun.position.set(player.root.position.x + 85, 125, player.root.position.z + 55);
@@ -329,7 +331,14 @@ try {
       world.ensureChunksNear(player.root.position.x, player.root.position.z, 900);
     }
 
-    composer.render();
+    world.updateVisibility(player.root.position.x, player.root.position.z, qualityTier);
+    shadows.update();
+    world.wind.value = now * 0.001;
+    if (qualityTier === 'low') {
+      renderer.render(scene, camera);
+      lastSceneTris = renderer.info.render.triangles;
+      lastSceneCalls = renderer.info.render.calls;
+    } else composer.render();
   }
   requestAnimationFrame(animate);
 
@@ -337,7 +346,8 @@ try {
     const w = window.innerWidth, h = window.innerHeight;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    const targetTier = fpsAutoDowngraded ? 'low' : detectDefaultTier();
+    shadows.resize();
+    const targetTier = fpsAutoDowngraded ? qualityTier : detectDefaultTier();
     if (targetTier !== qualityTier) {
       applyQualityTier(targetTier, 'viewport-resize');
     } else {

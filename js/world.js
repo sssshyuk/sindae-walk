@@ -1,3 +1,4 @@
+import { streetProps, utilitySpan } from './street.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
@@ -235,6 +236,20 @@ function makeShrubGeo(cx, cy, cz, rx, ry, rz) {
 export class WorldBuilder {
   constructor(scene, mats, manifest, treeModels) {
     this.scene = scene;
+    this.wind = { value: 0 };
+    this.groves = [];
+    for (const model of treeModels) model.traverse(node => {
+      if (!node.material?.name.includes('Leaf')) return;
+      node.material.onBeforeCompile = shader => {
+        shader.uniforms.windTime = this.wind;
+        shader.vertexShader = 'uniform float windTime;\n' + shader.vertexShader.replace('#include <begin_vertex>', `
+          #include <begin_vertex>
+          float phase = dot(instanceMatrix[3].xz, vec2(.31,.18));
+          transformed.x += .065*sin(windTime*1.7+phase+position.y*.65);
+          transformed.z += .022*sin(windTime*3.2+phase+position.x);
+        `);
+      };
+    });
     this.mats = mats;
     this.manifest = manifest;
     this.treeModels = treeModels || [];
@@ -279,6 +294,31 @@ export class WorldBuilder {
     }
   }
 
+  updateVisibility(px, pz, tier) {
+    // Compact nearby instances in place, retaining one draw per material per tile.
+    const range = {high: 300, medium: 205, low: 125}[tier];
+    for (const grove of this.groves) {
+      if (grove.range === range && Math.hypot(px-grove.x,pz-grove.z)<8) continue;
+      grove.range = range;
+      grove.x = px;
+      grove.z = pz;
+      const {mesh, transforms} = grove;
+      mesh.count = 0;
+      for (let i=0; i<transforms.length; i+=16) {
+        if (Math.hypot(transforms[i+12]-px,transforms[i+14]-pz) > range) continue;
+        mesh.instanceMatrix.array.set(transforms.subarray(i,i+16),16*mesh.count++);
+      }
+      mesh.visible = mesh.count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      mesh.boundingSphere.radius += 0.15;
+    }
+    for (const ch of this.manifest.chunks) {
+      const group = this.loadedChunks.get(ch.id);
+      if (group) group.visible = Math.hypot(ch.cx-px,ch.cz-pz) <= 940;
+    }
+  }
+
   async ensureChunksNear(px, pz, radius = 920) {
     const tasks = [];
     for (const ch of this.manifest.chunks) {
@@ -306,6 +346,7 @@ export class WorldBuilder {
   _buildChunkGroup(id, data) {
     const group = new THREE.Group();
     group.name = 'Chunk_' + id;
+    const props = streetProps(group);
     const spX = this.manifest.spawn.x, spZ = this.manifest.spawn.z;
 
     const buckets = {
@@ -472,6 +513,10 @@ export class WorldBuilder {
           const ang = Math.atan2(dx, dz);
           const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5;
           const distSpawn = Math.hypot(mx - spX, mz - spZ);
+          if (len > 60 && w <= 7 && distSpawn < 220) {
+            const span = utilitySpan(len-12).rotateY(ang).translate(mx-nx*(hw+.46),0,mz-nz*(hw+.46));
+            pushG("darkMetal", normGeo(span));
+          }
 
           // Left & right raised concrete curbs
           pushG('curb', makeBoxGeo(0.24, 0.14, len, mx + nx*(hw+0.12), 0.07, mz + nz*(hw+0.12), ang, 0.68, 1.0));
@@ -505,7 +550,7 @@ export class WorldBuilder {
           }
 
           if (len > 18) {
-            pushG('darkMetal', makeBoxGeo(0.75, 0.02, 0.75, mx + nx*(hw*0.42), 0.052, mz + nz*(hw*0.42), ang, 0.8, 0.9));
+            props.add('cover', mx + nx*hw*.42, .049, mz + nz*hw*.42, ang);
           }
 
           // Street Furniture: Benches + Trash Bins + Bike Racks + Red Street Signs along sidewalks (dense near spawn!)
@@ -524,6 +569,7 @@ export class WorldBuilder {
             // Bike rack hoops on opposite side near spawn
             if (distSpawn < 150) {
               const rx = mx - nx * (hw + 1.75), rz = mz - nz * (hw + 1.75);
+              props.add('bike', rx + nx*.16, .02, rz + nz*.16, ang);
               for (let bi = -1; bi <= 1; bi++) {
                 const bx = rx + (dx/len) * (bi * 0.85), bz = rz + (dz/len) * (bi * 0.85);
                 pushG('lightMetal', makeBoxGeo(0.65, 0.06, 0.06, bx, 0.74, bz, ang));
@@ -869,6 +915,7 @@ export class WorldBuilder {
     }
 
     // Merge all static buckets
+    props.flush();
     const castShadowKeys = new Set(['apt0', 'apt1', 'commUpper', 'commGround', 'commGroundInterior', 'house', 'pubMat', 'concrete', 'darkMetal', 'planterStone', 'shrubMat']);
     for (const [key, list] of Object.entries(buckets)) {
       if (!list.length) continue;
@@ -885,8 +932,8 @@ export class WorldBuilder {
     const trees = data.trees || [];
     if (trees.length && this.treeModels.length) {
       const dummy = new THREE.Object3D();
-      const splits = [[], []];
-      trees.forEach((t, idx) => splits[idx % this.treeModels.length].push(t));
+      const splits = this.treeModels.map(()=>[]);
+      trees.forEach((tree,i) => splits[i%splits.length].push(tree));
       splits.forEach((list, mi) => {
         if (!list.length) return;
         const tpl = this.treeModels[mi];
@@ -910,7 +957,7 @@ export class WorldBuilder {
             im.setMatrixAt(i, dummy.matrix);
           });
           im.instanceMatrix.needsUpdate = true;
-          im.frustumCulled = false;
+          this.groves.push({mesh:im, transforms:im.instanceMatrix.array.slice()});
           group.add(im);
         });
       });

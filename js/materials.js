@@ -205,7 +205,7 @@ varying vec3 vIntWorldNormal;
         map: concAlb, color: 0xd0d3d8, roughness: 0.88, metalness: 0.02, vertexColors: true,
       });
       const tactile = new THREE.MeshStandardMaterial({
-        color: 0xe8b824, roughness: 0.76, metalness: 0.02,
+        color: 0xc59421, map: concAlb, normalMap: concNrm, roughness: 0.76, metalness: 0.02,
       });
       const roadLineWhite = new THREE.MeshStandardMaterial({ color: 0xe8eae6, roughness: 0.78, metalness: 0.0 });
       const roadLineYellow = new THREE.MeshStandardMaterial({ color: 0xe6b226, roughness: 0.78, metalness: 0.0 });
@@ -387,7 +387,7 @@ varying vec3 vIntWorldNormal;
         apt0.emissiveIntensity = isNight ? 1.15 : 0.0;
         apt1.emissiveIntensity = isNight ? 1.15 : 0.0;
         commUpper.emissiveIntensity = isNight ? 1.25 : 0.0;
-        commGround.emissiveIntensity = isNight ? 1.05 : 0.18;
+        commGround.emissiveIntensity = isNight ? 1.05 : 0.025;
         house.emissiveIntensity = isNight ? 1.05 : 0.0;
         pubMat.emissiveIntensity = isNight ? 0.80 : 0.0;
         signs.emissiveIntensity = isNight ? 2.35 : 0.16;

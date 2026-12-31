@@ -33,3 +33,8 @@
 
 ## Hero Character Face Texture (v3)
 - **jeonha_v2.glb (Hero v3)**: Face albedo texture is camera/UV photo-projected in Blender directly from the owner's own reference character photo sheet (`/workspace/character_ref/ref_character_sheet.jpg`). All other meshes, PBR textures, HDRI skies, and libraries remain CC0 / MIT / Apache-2.0.
+
+## 이번 변경
+- 저장소에 포함된 [Three.js](https://github.com/mrdoob/three.js/blob/r170/LICENSE) 및 addons의 GTAOPass, SMAAPass, CSM, ShaderPass를 사용한다. Three.js는 MIT 라이선스다. 각 모듈의 원본 고지와 셰이더 주석은 그대로 두었다.
+- 피부 미세 표면, 자전거, 맨홀, 전선, 전신주는 프로젝트 코드로 생성한다. 차량과 행인 변형은 위 기존 모델을 재사용한다. 별도 스캔이나 항공사진을 추가하지 않았다.
+- 지도 원본은 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)이다. 자료 조사 결과는 [DATA.md](DATA.md)에 기록했다.

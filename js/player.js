@@ -11,7 +11,7 @@ export class PlayerController {
 
     this.yaw = spawn.yaw || 0;
     this.camYaw = this.yaw;
-    this.camPitch = 0.22;
+    this.camPitch = 0.09;
     this.camDist = 4.5;
     this.running = false;
     this.moveInput = { x: 0, y: 0 };
@@ -76,9 +76,36 @@ export class PlayerController {
         o.castShadow = true;
         o.receiveShadow = true;
         if (o.material && o.material.name && (o.material.name.includes('Top_') || o.material.name.includes('Trim_'))) { o.material.roughness = 0.96; o.material.envMapIntensity = 0.42; }
-        const m = o.material;
+        let m = o.material;
+        if (m.name.startsWith('Skin_')) {
+          const pixels = new Uint8Array(128*128*4);
+          for (let i=0; i<pixels.length; i+=4) {
+            pixels.set([119+Math.random()*18,119+Math.random()*18,254,255],i);
+          }
+          const pores = new THREE.DataTexture(pixels,128,128);
+          pores.wrapS = pores.wrapT = THREE.RepeatWrapping;
+          pores.repeat.set(12,12);
+          pores.minFilter = THREE.LinearMipmapLinearFilter;
+          pores.magFilter = THREE.LinearFilter;
+          pores.generateMipmaps = pores.needsUpdate = true;
+          m.normalMap = m.roughnessMap = pores;
+          m.roughness = 1;
+          m.onBeforeCompile = shader => {
+            shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+              float rim = pow(1.0-saturate(dot(normal,normalize(vViewPosition))),3.);
+              outgoingLight += reflectedLight.indirectDiffuse*vec3(.32,.095,.055)*rim;
+              #include <opaque_fragment>
+            `);
+          };
+        }
         if (m && (m.name || '').includes('HairStrands')) {
-          m.alphaTest = 0.04;
+          const hair = new THREE.MeshPhysicalMaterial();
+          THREE.MeshStandardMaterial.prototype.copy.call(hair,m);
+          hair.defines = { STANDARD: '', PHYSICAL: '' };
+          hair.anisotropy = 0.58;
+          hair.anisotropyRotation = Math.PI/2;
+          o.material = m = hair;
+          m.alphaTest = 0.14;
           m.transparent = true;
           m.side = THREE.DoubleSide;
           m.depthWrite = true;

@@ -25,12 +25,23 @@ export class TrafficSystem {
     this.carTemplates = [sedan.scene, suv.scene];
   }
 
-  spawnNear(world, px, pz) {
+  spawnNear(world, px, pz, contact) {
+
     if (this.cars.length > 0 || !this.carTemplates.length) return;
 
+    // Rank individual segments so long roads crossing the spawn are included.
+    const segments = roads => roads.flatMap(road => road.pts.slice(1).map((b,i) => {
+      const a = road.pts[i];
+      const dx = b[0]-a[0], dz = b[1]-a[1];
+      const len = Math.hypot(dx,dz);
+      const t = THREE.MathUtils.clamp(((px-a[0])*dx+(pz-a[1])*dz)/(len*len),0,1);
+      const distance = Math.hypot(a[0]+dx*t-px,a[1]+dz*t-pz);
+      return {...road, pts:[a,b], len, distance};
+    })).filter(s => s.len>24).sort((a,b)=>a.distance-b.distance);
+
     // Spawn 14 realistic Korean cars on nearby drivable roads
-    const nearRoads = world.drivableRoads
-      .filter(r => r.pts && r.pts.length >= 2 && Math.hypot(r.pts[0][0] - px, r.pts[0][1] - pz) < 420)
+    const nearRoads = segments(world.drivableRoads)
+      .filter(r => r.distance < 420)
       .slice(0, 14);
 
     nearRoads.forEach((r, idx) => {
@@ -46,21 +57,34 @@ export class TrafficSystem {
           o.material.color.copy(col);
         }
       });
+      const shade = contact.clone();
+      shade.scale.set(2.1, 1, 4.6);
+      shade.position.y = 0.035;
+      car.add(shade);
       this.scene.add(car);
+      if (r.len > 65 && r.w >= 6 && idx < 6) {
+        const [a,b] = r.pts;
+        const dx=b[0]-a[0], dz=b[1]-a[1];
+        const parking = car.clone(true);
+        const offset = r.w/2-1.05;
+        parking.position.set(a[0]+dx*.47-dz/r.len*offset,.045,a[1]+dz*.47+dx/r.len*offset);
+        parking.rotation.y = Math.atan2(dx,dz);
+        this.scene.add(parking);
+      }
       this.cars.push({
         mesh: car,
         pts: r.pts,
         seg: 0,
-        t: (idx * 0.27) % 1,
+        t: (0.69 + idx * 0.27) % 1,
         dir: (idx % 2 === 0) ? 1 : -1,
         speed: 7.0 + (idx % 4) * 1.4,
-        laneOff: ((r.w || 8) >= 8 ? 1.8 : 0.9) * (idx % 2 === 0 ? 1 : -1),
+        laneOff: r.len > 65 && r.w >= 6 && idx < 6 ? -1 : ((r.w || 8) >= 8 ? 1.8 : 0.9) * (idx % 2 === 0 ? 1 : -1),
       });
     });
 
     // Spawn 16 animated MPFB realistic pedestrians on nearby sidewalks & footpaths!
-    const nearPaths = [...world.footPaths, ...world.drivableRoads]
-      .filter(r => r.pts && r.pts.length >= 2 && Math.hypot(r.pts[0][0] - px, r.pts[0][1] - pz) < 280)
+    const nearPaths = segments([...world.footPaths, ...world.drivableRoads])
+      .filter(r => r.distance < 280)
       .slice(0, 16);
 
     nearPaths.forEach((r, idx) => {
@@ -73,14 +97,21 @@ export class TrafficSystem {
         box.setFromObject(mesh);
         mesh.position.y = -box.min.y;
       }
-      mesh.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      mesh.scale.x *= 0.9 + (idx*7%11)*0.022;
+      mesh.traverse(o => {
+        if (!o.isMesh) return;
+        o.castShadow = o.receiveShadow = true;
+        if (o.material.name.startsWith('Top_')) {
+          o.material = o.material.clone();
+          o.material.color.setHSL((idx*0.618)%1, 0.18+(idx%3)*0.1, 0.26+(idx%5)*0.12);
+        }
+      });
       const wrap = new THREE.Group();
       wrap.add(mesh);
       // Contact shadow disc
-      const sg = new THREE.CircleGeometry(0.42, 16);
-      sg.rotateX(-Math.PI / 2);
-      const sm = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.30, depthWrite: false }));
-      sm.position.y = 0.04;
+      const sm = contact.clone();
+      sm.scale.setScalar(0.76);
+      sm.position.y = 0.055;
       wrap.add(sm);
       this.scene.add(wrap);
 
@@ -95,7 +126,7 @@ export class TrafficSystem {
       const sideOff = r.drivable ? ((r.w || 8) * 0.5 + 1.35) * (idx % 2 === 0 ? 1 : -1) : 0;
       this.peds.push({
         wrap, mixer, pts: r.pts, seg: 0,
-        t: (idx * 0.31) % 1,
+        t: (0.53 + idx * 0.31) % 1,
         dir: (idx % 2 === 0) ? 1 : -1,
         speed: 1.25 + (idx % 3) * 0.18,
         sideOff,
@@ -128,12 +159,14 @@ export class TrafficSystem {
     };
   }
 
-  update(dt) {
+  update(dt, origin, tier) {
+    const range = { high: 150, medium: 90, low: 60 }[tier];
     for (const c of this.cars) {
       const p = this._advance(c, dt);
       if (p) {
         c.mesh.position.set(p.x, 0.04, p.z);
         c.mesh.rotation.y = p.yaw;
+        c.mesh.visible = c.mesh.position.distanceTo(origin) < range*1.6;
       }
     }
     for (const p of this.peds) {
@@ -142,7 +175,8 @@ export class TrafficSystem {
         p.wrap.position.set(pos.x, 0.02, pos.z);
         p.wrap.rotation.y = pos.yaw;
       }
-      if (p.mixer) p.mixer.update(dt);
+      p.wrap.visible = p.wrap.position.distanceTo(origin) < range;
+      if (p.mixer && p.wrap.visible) p.mixer.update(dt * p.speed / 1.4);
     }
   }
 }
