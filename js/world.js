@@ -187,6 +187,13 @@ function makeBoxGeo(w, h, d, cx, cy, cz, rotY = 0, aoBot = 0.80, aoTop = 1.0, uv
   return normGeo(ng);
 }
 
+function tactileBlock(w,h,d,x,y,z,yaw) {
+  const g = makeBoxGeo(w,h,d,x,y,z,yaw);
+  const uv = g.attributes.uv;
+  for (let i=0; i<uv.count; i++) uv.setY(i,uv.getY(i)*Math.round(d/.3));
+  return g;
+}
+
 function makeRibbon(pts, width, y, uvScale = 6, colVal = 1.0) {
   if (!pts || pts.length < 2) return null;
   const hw = width * 0.5;
@@ -524,8 +531,8 @@ export class WorldBuilder {
 
           // Continuous yellow tactile paving (점자블록) along sidewalks on main roads & near spawn!
           if ((w >= 7.5 || distSpawn < 160) && len > 4) {
-            pushG('tactile', makeBoxGeo(0.34, 0.018, len * 0.94, mx + nx*(hw+1.15), 0.024, mz + nz*(hw+1.15), ang));
-            pushG('tactile', makeBoxGeo(0.34, 0.018, len * 0.94, mx - nx*(hw+1.15), 0.024, mz - nz*(hw+1.15), ang));
+            pushG('tactile', tactileBlock(0.34, 0.018, len * 0.94, mx + nx*(hw+1.15), 0.024, mz + nz*(hw+1.15), ang));
+            pushG('tactile', tactileBlock(0.34, 0.018, len * 0.94, mx - nx*(hw+1.15), 0.024, mz - nz*(hw+1.15), ang));
           }
 
           // Lane markings
@@ -627,8 +634,8 @@ export class WorldBuilder {
       }
       pushG('roadLineWhite', makeBoxGeo(w * 0.9, 0.018, 0.35, cw.x + sa*2.6, 0.056, cw.z + ca*2.6, ang));
       pushG('roadLineWhite', makeBoxGeo(w * 0.9, 0.018, 0.35, cw.x - sa*2.6, 0.056, cw.z - ca*2.6, ang));
-      pushG('tactile', makeBoxGeo(0.55, 0.025, 3.6, cw.x + ca*(w*0.56), 0.052, cw.z - sa*(w*0.56), ang));
-      pushG('tactile', makeBoxGeo(0.55, 0.025, 3.6, cw.x - ca*(w*0.56), 0.052, cw.z + sa*(w*0.56), ang));
+      pushG('tactile', tactileBlock(0.55, 0.025, 3.6, cw.x + ca*(w*0.56), 0.052, cw.z - sa*(w*0.56), ang));
+      pushG('tactile', tactileBlock(0.55, 0.025, 3.6, cw.x - ca*(w*0.56), 0.052, cw.z + sa*(w*0.56), ang));
       for (const s of [-1, 1]) {
         const bx = cw.x + ca*(s*(w*0.56 + 0.55));
         const bz = cw.z - sa*(s*(w*0.56 + 0.55));

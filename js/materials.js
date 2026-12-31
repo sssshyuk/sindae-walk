@@ -190,7 +190,7 @@ varying vec3 vIntWorldNormal;
         roughnessMap: asphRgh, roughness: 0.90, metalness: 0.04, vertexColors: true,
       });
       const sidewalk = new THREE.MeshStandardMaterial({
-        map: paveAlb, normalMap: paveNrm, normalScale: new THREE.Vector2(0.45, 0.45),
+        color: 0xbdb8ac, map: paveAlb, normalMap: paveNrm, normalScale: new THREE.Vector2(0.45, 0.45),
         roughnessMap: paveRgh, roughness: 0.88, metalness: 0.02,
       });
       const grass = new THREE.MeshStandardMaterial({
@@ -204,8 +204,29 @@ varying vec3 vIntWorldNormal;
       const curb = new THREE.MeshStandardMaterial({
         map: concAlb, color: 0xd0d3d8, roughness: 0.88, metalness: 0.02, vertexColors: true,
       });
+      // One scored guide tile, repeated at a physical 30 cm pitch.
+      const tile = document.createElement('canvas');
+      tile.width = tile.height = 128;
+      const ctx = tile.getContext('2d');
+      ctx.fillStyle = '#876230';
+      ctx.fillRect(0,0,128,128);
+      ctx.fillStyle = '#dbad4a';
+      ctx.fillRect(1,1,126,126);
+      for (let x=11;x<128;x+=30) {
+        const rib = ctx.createLinearGradient(x,0,x+16,0);
+        rib.addColorStop(0,'#ffe19c');
+        rib.addColorStop(.28,'#edc364');
+        rib.addColorStop(.8,'#e8b957');
+        rib.addColorStop(1,'#947030');
+        ctx.fillStyle = rib;
+        ctx.fillRect(x,6,16,116);
+      }
+      const guide = new THREE.CanvasTexture(tile);
+      guide.wrapS = guide.wrapT = THREE.RepeatWrapping;
+      guide.colorSpace = THREE.SRGBColorSpace;
+      guide.anisotropy = Math.min(8,renderer.capabilities.getMaxAnisotropy());
       const tactile = new THREE.MeshStandardMaterial({
-        color: 0xc59421, map: concAlb, normalMap: concNrm, roughness: 0.76, metalness: 0.02,
+        map: guide, bumpMap: guide, bumpScale: .012, roughness: 0.76, metalness: 0.02,
       });
       const roadLineWhite = new THREE.MeshStandardMaterial({ color: 0xe8eae6, roughness: 0.78, metalness: 0.0 });
       const roadLineYellow = new THREE.MeshStandardMaterial({ color: 0xe6b226, roughness: 0.78, metalness: 0.0 });

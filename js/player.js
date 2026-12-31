@@ -12,7 +12,7 @@ export class PlayerController {
     this.yaw = spawn.yaw || 0;
     this.camYaw = this.yaw;
     this.camPitch = 0.09;
-    this.camDist = 4.5;
+    this.camDist = 3.85;
     this.running = false;
     this.moveInput = { x: 0, y: 0 };
     this.keys = {};
@@ -221,6 +221,6 @@ export class PlayerController {
     const cx = px - Math.sin(this.camYaw) * d;
     const cz = pz - Math.cos(this.camYaw) * d;
     this.camera.position.set(cx, 1.55 + h, cz);
-    this.camera.lookAt(px, 1.32, pz);
+    this.camera.lookAt(px, 1.15, pz);
   }
 }
