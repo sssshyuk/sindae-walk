@@ -216,11 +216,13 @@ export class PlayerController {
       return;
     }
     const px = this.root.position.x, pz = this.root.position.z;
-    const h = Math.sin(this.camPitch) * this.camDist;
-    const d = Math.cos(this.camPitch) * this.camDist;
+    const wide = this.camera.aspect > 2;
+    const distance = wide ? 4.5 : this.camDist;
+    const h = Math.sin(this.camPitch) * distance;
+    const d = Math.cos(this.camPitch) * distance;
     const cx = px - Math.sin(this.camYaw) * d;
     const cz = pz - Math.cos(this.camYaw) * d;
     this.camera.position.set(cx, 1.55 + h, cz);
-    this.camera.lookAt(px, 1.15, pz);
+    this.camera.lookAt(px, wide ? 1.32 : 1.15, pz);
   }
 }

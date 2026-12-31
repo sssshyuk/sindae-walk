@@ -333,6 +333,7 @@ try {
 
     world.updateVisibility(player.root.position.x, player.root.position.z, qualityTier);
     shadows.update();
+    bloomPass.enabled = qualityTier === "high" || (qualityTier === "medium" && isNight);
     world.wind.value = now * 0.001;
     if (qualityTier === 'low') {
       renderer.render(scene, camera);
