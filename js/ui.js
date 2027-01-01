@@ -42,43 +42,86 @@ export function initUI({ manifest, player, world, onToggleNight }) {
     btnPlaces.setAttribute('aria-expanded', String(open));
   });
 
-  // Run toggle button
-  btnRun.addEventListener('click', () => {
-    player.running = !player.running;
-    btnRun.setAttribute('aria-pressed', String(player.running));
-  });
+  // The joystick and the run button have independent owners. On touch screens
+  // the second finger gets pointer events but often never generates a click.
+  let runId = null, started = 0;
+  const tapMs = 220;
+  let lastRunLabel = '';
+  function syncRun() {
+    const label = player.running
+      ? (player.activeAction === player.actions.run ? '달리는 중' : '달리기 켬')
+      : '달리기';
+    if (lastRunLabel === label) return;
+    lastRunLabel = label;
+    btnRun.setAttribute('aria-pressed',String(player.running));
+    btnRun.textContent = label;
+  }
 
-  // Touch / pointer virtual joystick
-  let joyId = null;
-  let joyCenter = { x: 0, y: 0 };
-  const maxR = 36;
-  const resetJoy = () => {
+  btnRun.addEventListener('pointerdown', e => {
+    if (runId !== null || e.button !== 0) return;
+    runId = e.pointerId;
+    btnRun.setPointerCapture(runId);
+    started = performance.now();
+    player.runHeld = true;
+    player.forwardAt = started + tapMs;
+    syncRun();
+  });
+  function releaseRun(e) {
+    if (runId === null || (e && e.pointerId !== runId)) return;
+    if (e?.type === 'pointerup' && performance.now()-started < tapMs) {
+      player.runToggled = !player.runToggled;
+    }
+    runId = null;
+    player.runHeld = false;
+    player.forwardAt = Infinity;
+    syncRun();
+  }
+  for (const event of ['pointerup','pointercancel','lostpointercapture']) {
+    btnRun.addEventListener(event,releaseRun);
+  }
+  // Keyboard and assistive activation don't produce a preceding pointerdown.
+  btnRun.addEventListener('click', e => {
+    if (e.detail !== 0 || runId !== null) return;
+    player.runToggled = !player.runToggled;
+    syncRun();
+  });
+  btnRun.addEventListener('contextmenu',e => e.preventDefault());
+
+  let joyId = null, maxR = 36;
+  const joyCenter = { x: 0, y: 0 };
+  function resetJoy(e) {
+    if (e && e.pointerId !== joyId) return;
     joyId = null;
     player.moveInput.x = 0;
     player.moveInput.y = 0;
     joyKnob.style.transform = 'translate(0px, 0px)';
-  };
-  joyZone.addEventListener('pointerdown', (e) => {
-    e.stopPropagation();
-    joyZone.setPointerCapture(e.pointerId);
-    joyId = e.pointerId;
-    const r = joyZone.getBoundingClientRect();
-    joyCenter = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  });
-  joyZone.addEventListener('pointermove', (e) => {
+  }
+  function moveJoy(e) {
     if (e.pointerId !== joyId) return;
     const dx = e.clientX - joyCenter.x;
     const dy = e.clientY - joyCenter.y;
-    const d = Math.hypot(dx, dy);
-    const cl = Math.min(d, maxR);
-    const ang = Math.atan2(dy, dx);
-    const kx = Math.cos(ang) * cl, ky = Math.sin(ang) * cl;
-    joyKnob.style.transform = 'translate(' + kx + 'px,' + ky + 'px)';
-    player.moveInput.x = kx / maxR;
-    player.moveInput.y = -ky / maxR;
+    const d = Math.hypot(dx,dy);
+    const scale = maxR / Math.max(d,maxR);
+    joyKnob.style.transform = 'translate(' + dx*scale + 'px,' + dy*scale + 'px)';
+    // Reach full speed just inside the rim even on the small landscape stick.
+    const force = Math.min(1,d/(maxR*.86)) / Math.max(1,d);
+    player.moveInput.x = dx*force;
+    player.moveInput.y = -dy*force;
+  }
+  joyZone.addEventListener('pointerdown', e => {
+    if (joyId !== null || e.button !== 0) return;
+    joyId = e.pointerId;
+    joyZone.setPointerCapture(joyId);
+    const r = joyZone.getBoundingClientRect();
+    maxR = (r.width - joyKnob.offsetWidth)/2;
+    joyCenter.x = r.left + r.width/2;
+    joyCenter.y = r.top + r.height/2;
+    moveJoy(e);
   });
-  joyZone.addEventListener('pointerup', resetJoy);
-  joyZone.addEventListener('pointercancel', resetJoy);
+  joyZone.addEventListener('pointermove',moveJoy);
+  for (const event of ['pointerup','pointercancel','lostpointercapture']) {
+    joyZone.addEventListener(event,resetJoy);
+  }
 
   // Camera drag orbit on main canvas
   let dragId = null, lastX = 0, lastY = 0;
@@ -94,6 +137,19 @@ export function initUI({ manifest, player, world, onToggleNight }) {
   });
   window.addEventListener('pointerup', (e) => { if (e.pointerId === dragId) dragId = null; });
   window.addEventListener('pointercancel', (e) => { if (e.pointerId === dragId) dragId = null; });
+
+  function cancelInput() {
+    resetJoy();
+    releaseRun();
+    dragId = null;
+    player.keys = {};
+    player.runToggled = false;
+    syncRun();
+  }
+  window.addEventListener('blur',cancelInput);
+  document.addEventListener('visibilitychange',() => {
+    if (document.hidden) cancelInput();
+  });
 
   // Minimap renderer (Tenjin-style radar + FOV cone!)
   function drawMinimap() {
@@ -157,6 +213,7 @@ export function initUI({ manifest, player, world, onToggleNight }) {
   }
 
   return {
+    update() { syncRun(); drawMinimap(); },
     drawMinimap,
     setNightUI(night) {
       isNight = night;

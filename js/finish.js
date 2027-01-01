@@ -109,6 +109,11 @@ export function createPipeline(renderer, scene, camera, sun) {
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.14, 0.45, 0.92);
+  // A single bright specular on a hair card should not wash out the face.
+  const highPass = bloomPass.materialHighPassFilter;
+  highPass.fragmentShader = highPass.fragmentShader.replace(
+    'texture2D( tDiffuse, vUv )', 'min(texture2D( tDiffuse, vUv ), vec4(3.3))'
+  );
   const setEffects = finish(composer, scene, camera, bloomPass);
 
   const shadows = cascades(scene, camera, sun);

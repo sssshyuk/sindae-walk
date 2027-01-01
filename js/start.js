@@ -20,7 +20,7 @@
     'three': core,
     'three/tsl': core,
     'three/addons/': './libs/three/jsm/',
-    'sindae/pipeline': gpu ? './js/gpu.js?v=4' : './js/finish.js?v=4',
+    'sindae/pipeline': gpu ? './js/gpu.js?v=5' : './js/finish.js?v=5',
   }});
   document.head.append(map);
   let retrying = false;
@@ -39,7 +39,7 @@
     }
   }
   try {
-    const { startWalk } = await import('./main.js?v=4');
+    const { startWalk } = await import('./main.js?v=5');
     await startWalk(fail);
   } catch (error) {
     fail(error);

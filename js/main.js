@@ -5,9 +5,9 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { createRenderer, createPipeline } from 'sindae/pipeline';
 import { createMaterialLibrary } from './materials.js?v=4';
 import { WorldBuilder } from './world.js?v=4';
-import { PlayerController } from './player.js?v=4';
+import { PlayerController } from './player.js?v=5';
 import { TrafficSystem } from './traffic.js?v=4';
-import { initUI } from './ui.js?v=3';
+import { initUI } from './ui.js?v=5';
 
 export async function startWalk(fail) {
   const loaderEl = document.getElementById('loader');
@@ -283,7 +283,7 @@ export async function startWalk(fail) {
   });
 
   function animate(now) {
-    const dt = THREE.MathUtils.clamp((now - last) / 1000, 0, .05);
+    const dt = THREE.MathUtils.clamp((now - last) / 1000, 0, .15);
     last = now;
 
     // Automatic FPS monitor: evaluate over first 90 rendered frames (~1.5-3s on real GPU) and every 90 frames thereafter
@@ -299,8 +299,13 @@ export async function startWalk(fail) {
       }
     }
 
-    player.update(dt, world, traffic);
-    traffic.update(dt, player.root.position, qualityTier);
+    // Slow frames still cover the right distance. Keep collision tests
+    // and the foot cycle at a fine step, even during a short GPU stall.
+    const steps = Math.max(1,Math.ceil(dt/.04));
+    for (let i=0;i<steps;i++) {
+      player.update(dt/steps,world,traffic);
+      traffic.update(dt/steps,player.root.position,qualityTier);
+    }
     if (ui && ui.update) ui.update(); else if (ui && ui.drawMinimap) ui.drawMinimap();
 
     sun.position.set(player.root.position.x + 32.3, 125, player.root.position.z + 94.8);

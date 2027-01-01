@@ -7,8 +7,12 @@ const CAMERAS = {
   portrait: { back: 3.73, right: -0.225, aim: -0.144, fov: 49 },
   landscape: { back: 3.62, right: -0.83, aim: -0.60, fov: 46 },
 };
+// The authored gait travels 1.24 m per walk cycle and 2.48 m per run.
+// Change playback speed with distance so planted feet stay in place.
 const WALK = 1.24;
-const RUN = 2.48 / 0.72;
+const WALK_RATE = 1.72 / WALK;
+const RUN = 4.65;
+const RUN_CLIP_SPEED = 2.48 / .72;
 const START = 0.50;
 const startTravel = t => t < START ? WALK * t * t : WALK * (t - START / 2);
 
@@ -84,6 +88,60 @@ class GarmentMotion {
   }
 }
 
+// Eyelids move in the bind pose, then follow the head via the usual skinning.
+// Keep the photographed skin and lashes on the lid as it rolls over the eye.
+class FaceMotion {
+  constructor(model) {
+    this.time = 0;
+    this.next = 2.7;
+    this.gaze = 0;
+    this.parts = [];
+    model.traverse(o => {
+      if (!o.isSkinnedMesh || !['Skin','Eye'].includes(o.material.name)) return;
+      const eye = o.material.name === 'Eye';
+      if (eye) this.iris = o.material.map;
+      const geo = o.geometry;
+      const p = geo.attributes.position;
+      const delta = new THREE.Float32BufferAttribute(new Float32Array(p.count*3),3);
+      for (let i=0;i<p.count;i++) {
+        if (eye) {
+          delta.setZ(i,-.005);
+          continue;
+        }
+        const x = Math.abs(p.getX(i))-.0327;
+        const y = p.getY(i)-1.595;
+        if (Math.abs(x)>.018 || Math.abs(y)>.014 || p.getZ(i)<.115) continue;
+        const weight = (1-THREE.MathUtils.smoothstep(Math.abs(x),.009,.017)) *
+          (1-THREE.MathUtils.smoothstep(Math.abs(y),.005,.013));
+        const shift = THREE.MathUtils.clamp(-.0007-y,-.0059,.0016);
+        delta.setXYZ(i,0,shift*weight,.0014*weight);
+      }
+      geo.morphTargetsRelative = true;
+      geo.morphAttributes.position = [delta];
+      o.updateMorphTargets();
+      this.parts.push(o);
+    });
+  }
+
+  blink(value) {
+    for (const piece of this.parts) piece.morphTargetInfluences[0] = value;
+  }
+
+  update(dt,turn) {
+    this.time += dt;
+    const t = this.time-this.next;
+    if (t >= 0) {
+      const ease = THREE.MathUtils.smoothstep;
+      this.blink(ease(t,0,.072)-ease(t,.097,.21));
+      if (t >= .21) this.next = this.time+2.6+Math.random()*2.5;
+    }
+    if (!this.iris) return;
+    const drift = .012*Math.sin(this.time*1.75) + .008*Math.sin(this.time*.91);
+    this.gaze = THREE.MathUtils.damp(this.gaze,THREE.MathUtils.clamp(-turn*.018,-.07,.07)+drift,13,dt);
+    this.iris.offset.set(this.gaze,.006*Math.sin(this.time*1.36));
+  }
+}
+
 export class PlayerController {
   constructor(scene, camera, gltfLoader, spawn) {
     this.scene = scene;
@@ -99,7 +157,8 @@ export class PlayerController {
     this.camPitch = 0;
     this.walkTime = 0;
     this.resizeCamera();
-    this.running = false;
+    this.runHeld = this.runToggled = false;
+    this.forwardAt = Infinity;
     this.moveInput = { x: 0, y: 0 };
     this.keys = {};
     this.mixer = null;
@@ -154,23 +213,21 @@ export class PlayerController {
     this.isNight = isNight;
   }
 
+  get running() {
+    return !!(this.runToggled || this.runHeld || this.keys.ShiftLeft || this.keys.ShiftRight);
+  }
+
+  set running(enabled) {
+    this.runToggled = !!enabled;
+  }
+
   _bindKeyboard() {
-    window.addEventListener('blur', () => {
-      if (this.keys.ShiftLeft || this.keys.ShiftRight) this.running = false;
-      this.keys = {};
-    });
-    window.addEventListener('keydown', (e) => {
-      this.keys[e.code] = true;
-      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.running = true;
-    });
-    window.addEventListener('keyup', (e) => {
-      this.keys[e.code] = false;
-      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.running = false;
-    });
+    window.addEventListener('keydown', e => { this.keys[e.code] = true; });
+    window.addEventListener('keyup', e => { this.keys[e.code] = false; });
   }
 
   async loadModel() {
-    const gltf = await this.gltfLoader.loadAsync('./models/jeonha_v3.glb');
+    const gltf = await this.gltfLoader.loadAsync('./models/jeonha_v3.glb?v=5');
     this.model = gltf.scene;
     // The asset is in metres with the sole plane at local Y=0.
     for (const foot of this.soles) foot.bone = this.model.getObjectByName(foot.name);
@@ -181,6 +238,15 @@ export class PlayerController {
         o.frustumCulled = false; // Animated limbs can extend beyond the bind bounds.
         if (['Top', 'Rib'].includes(o.material.name)) o.material.envMapIntensity = 0.52;
         let m = o.material;
+        if (m.name === 'Hair') {
+          m.roughness = .94;
+          m.envMapIntensity = .25;
+        }
+        if (m.name === 'Eye') {
+          m.emissiveMap = m.map;
+          m.emissive.setRGB(.055,.05,.05);
+          m.roughness = .43;
+        }
         if (m.name === 'Skin') {
           const pixels = new Uint8Array(128*128*4);
           for (let i=0; i<pixels.length; i+=4) {
@@ -192,8 +258,21 @@ export class PlayerController {
           pores.minFilter = THREE.LinearMipmapLinearFilter;
           pores.magFilter = THREE.LinearFilter;
           pores.generateMipmaps = pores.needsUpdate = true;
-          m.normalMap = m.roughnessMap = pores;
+          m.normalMap = pores;
+          // Skin remains matte at street level. A separate green channel
+          // controls roughness so it doesn't bias the normal direction.
+          const variation = new Uint8Array(pixels.length);
+          for (let i=0;i<pixels.length;i+=4) {
+            variation.set([255,206+Math.random()*18,255,255],i);
+          }
+          m.roughnessMap = pores.clone();
+          m.roughnessMap.source = new THREE.Source({data:variation,width:128,height:128});
+          m.roughnessMap.needsUpdate = true;
+          m.normalScale.set(.34,.34);
           m.roughness = 1;
+          m.envMapIntensity = .68;
+          m.emissiveMap = m.map;
+          m.emissive.setRGB(.185,.17,.165);
           m.onBeforeCompile = shader => {
             shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
               float rim = pow(1.0-saturate(dot(normal,normalize(vViewPosition))),3.);
@@ -206,17 +285,20 @@ export class PlayerController {
           const hair = new THREE.MeshPhysicalMaterial();
           THREE.MeshStandardMaterial.prototype.copy.call(hair,m);
           hair.defines = { STANDARD: '', PHYSICAL: '' };
-          hair.anisotropy = 0.58;
+          hair.anisotropy = 0.33;
           hair.anisotropyRotation = Math.PI/2;
           o.material = m = hair;
           m.alphaTest = 0.38;
           m.transparent = false;
           m.side = THREE.DoubleSide;
           m.depthWrite = true;
-          m.roughness = 0.69;
+          m.roughness = 0.8;
+          m.specularIntensity = .38;
+          m.envMapIntensity = .48;
         }
       }
     });
+    this.face = new FaceMotion(this.model);
     this.garment = new GarmentMotion(this.model);
     this.root.add(this.model);
 
@@ -299,6 +381,12 @@ export class PlayerController {
     if (this.keys['KeyD'] || this.keys['ArrowRight']) ix += 1;
     if (this.keys['KeyA'] || this.keys['ArrowLeft']) ix -= 1;
 
+    // Holding the button with no steering runs straight ahead. Once the
+    // user steers, releasing the joystick should always stop the walker.
+    if (this.runHeld) {
+      if (Math.hypot(ix,iy) > .05) this.forwardAt = Infinity;
+      else if (performance.now() >= this.forwardAt) iy = 1;
+    }
     const mag = Math.hypot(ix, iy);
     let moved = 0;
     const previousYaw = this.yaw;
@@ -308,7 +396,7 @@ export class PlayerController {
       const dirX = fx * ny - fz * nx, dirZ = fz * ny + fx * nx;
       const step = dt * Math.min(1, mag);
       const travel = this.running ? step * RUN :
-        startTravel(this.walkTime + step) - startTravel(this.walkTime);
+        startTravel(this.walkTime + step * WALK_RATE) - startTravel(this.walkTime);
       const p = this.root.position, x = p.x, z = p.z;
       const open = (x,z) => !world.collides(x,z) && (!traffic || traffic.clearance(x,z) > .32);
       if (open(x + dirX * travel, z)) p.x += dirX * travel;
@@ -327,7 +415,7 @@ export class PlayerController {
       } else if (this.running) {
         this.walkTime = START;
         this._play('run');
-        this.actions.run.timeScale = moved / (dt * RUN);
+        this.actions.run.timeScale = moved / (dt * RUN_CLIP_SPEED);
       } else {
         // Resolve phase from actual horizontal distance, even for partial joystick input.
         const distance = startTravel(this.walkTime) + moved;
@@ -341,7 +429,9 @@ export class PlayerController {
       this.garment.restore();
       this.mixer.update(dt);
       const phase = this.activeAction === this.actions.run ? this.actions.run.time/.72 : this.walkTime;
-      this.garment.apply(dt,moved/dt,(this.yaw-previousYaw)/dt,phase);
+      const turn = (this.yaw-previousYaw)/dt;
+      this.face.update(dt,turn);
+      this.garment.apply(dt,moved/dt,turn,phase);
     }
     for (const {bone, shadow} of this.soles) {
       if (!bone) continue;

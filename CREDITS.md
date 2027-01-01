@@ -44,3 +44,6 @@
 ## 6. WebGPU 렌더러
 - [Three.js r170 공식 npm 배포본](https://www.npmjs.com/package/three/v/0.170.0)의 `build/three.webgpu.min.js`를 `libs/three/`에 그대로 넣었다. WebGPU 경로에서 같은 버전의 CSMShadowNode, GTAONode, SMAANode, BloomNode를 사용한다. 저작권은 © 2010–2024 three.js authors에 있으며 [MIT 라이선스 전문](libs/three/LICENSE)을 포함했다.
 - 카메라의 차량 가림 처리, 머리카락과 후드티의 움직임, 노면 반사와 상가 창문용 TSL 코드는 이 프로젝트에서 작성했다. 비교 캡처에 보이는 [Real Tenjin Walk](https://real-tenjin-walk.vercel.app/)는 시각 검토용으로만 참고했다. 해당 사이트의 모델, 이미지와 코드는 배포 파일에 포함하지 않았다.
+
+## 7. 표정과 헤어 보정
+- 4단계의 `models/jeonha_v3.glb`는 앞서 사용한 얼굴 사진과 눈, 피부, 모발 텍스처를 유지했다. 눈꺼풀과 입 주변 형태, 앞머리와 관자놀이의 헤어 카드를 직접 조정했다. 시선, 눈 깜빡임과 피부의 거칠기 변화는 프로젝트 코드로 처리한다. 새 외부 사진이나 인물 자료를 추가하지 않았다.

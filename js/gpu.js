@@ -124,7 +124,7 @@ function surfaceNodes(world, player) {
     skin.thicknessAttenuationNode = float(.06);
     skin.thicknessScaleNode = float(2.1);
     const rim = pow(dot(normalView,positionViewDirection).clamp().oneMinus(),3);
-    skin.emissiveNode = texture(skin.map).rgb.mul(vec3(.085,.028,.013)).mul(rim);
+    skin.emissiveNode = texture(skin.map).rgb.mul(uniform(skin.emissive).add(vec3(.085,.028,.013).mul(rim)));
     o.material = skin;
   });
   return {clock,night};
