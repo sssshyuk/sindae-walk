@@ -40,3 +40,7 @@
 - 저장소에 포함된 [Three.js](https://github.com/mrdoob/three.js/blob/r170/LICENSE) 및 addons의 GTAOPass, SMAAPass, CSM, ShaderPass를 사용한다. Three.js는 MIT 라이선스다. 각 모듈의 원본 고지와 셰이더 주석은 그대로 두었다.
 - 피부 미세 표면, 자전거, 맨홀, 전선, 전신주는 프로젝트 코드로 생성한다. 행인 16명은 기존 인체 모델 3종을 변형했다. 별도 스캔이나 항공사진을 추가하지 않았다.
 - 지도 원본은 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)이다. 자료 조사 결과는 [DATA.md](DATA.md)에 기록했다.
+
+## 6. WebGPU 렌더러
+- [Three.js r170 공식 npm 배포본](https://www.npmjs.com/package/three/v/0.170.0)의 `build/three.webgpu.min.js`를 `libs/three/`에 그대로 넣었다. WebGPU 경로에서 같은 버전의 CSMShadowNode, GTAONode, SMAANode, BloomNode를 사용한다. 저작권은 © 2010–2024 three.js authors에 있으며 [MIT 라이선스 전문](libs/three/LICENSE)을 포함했다.
+- 카메라의 차량 가림 처리, 머리카락과 후드티의 움직임, 노면 반사와 상가 창문용 TSL 코드는 이 프로젝트에서 작성했다. 비교 캡처에 보이는 [Real Tenjin Walk](https://real-tenjin-walk.vercel.app/)는 시각 검토용으로만 참고했다. 해당 사이트의 모델, 이미지와 코드는 배포 파일에 포함하지 않았다.

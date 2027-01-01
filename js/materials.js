@@ -3,6 +3,7 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 
 export function createMaterialLibrary(renderer) {
   const ktx2 = new KTX2Loader().setTranscoderPath('./libs/basis/').detectSupport(renderer);
+  const anisotropy = Math.min(8, renderer.isWebGPURenderer ? renderer.getMaxAnisotropy() : renderer.capabilities.getMaxAnisotropy());
   const texLoader = new THREE.TextureLoader();
 
   async function loadTex(name, isSRGB = true, repeat = 1) {
@@ -15,7 +16,7 @@ export function createMaterialLibrary(renderer) {
     tex.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    tex.anisotropy = anisotropy;
     if (repeat !== 1) tex.repeat.set(repeat, repeat);
     tex.needsUpdate = true;
     return tex;
@@ -81,7 +82,7 @@ export function createMaterialLibrary(renderer) {
       asphWetRgh.wrapS = THREE.RepeatWrapping;
       asphWetRgh.wrapT = THREE.RepeatWrapping;
       asphWetRgh.repeat.set(0.35, 0.35);
-      asphWetRgh.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      asphWetRgh.anisotropy = anisotropy;
       asphWetRgh.needsUpdate = true;
 
       // Storefront 2x2 room atlas for Parallax Interior Mapping (Cafe, Pharmacy, Convenience Store, Eyewear)
@@ -89,7 +90,7 @@ export function createMaterialLibrary(renderer) {
       interiorAtlas.colorSpace = THREE.SRGBColorSpace;
       interiorAtlas.wrapS = THREE.ClampToEdgeWrapping;
       interiorAtlas.wrapT = THREE.ClampToEdgeWrapping;
-      interiorAtlas.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      interiorAtlas.anisotropy = anisotropy;
       interiorAtlas.needsUpdate = true;
       const interiorUniforms = {
         uInteriorAtlas: { value: interiorAtlas },
@@ -241,7 +242,7 @@ varying vec3 vIntWorldNormal;
       const guide = new THREE.CanvasTexture(tile);
       guide.wrapS = guide.wrapT = THREE.RepeatWrapping;
       guide.colorSpace = THREE.SRGBColorSpace;
-      guide.anisotropy = Math.min(8,renderer.capabilities.getMaxAnisotropy());
+      guide.anisotropy = anisotropy;
       const tactile = new THREE.MeshStandardMaterial({
         map: guide, color: 0xe0daca, bumpMap: guide, bumpScale: .012, roughness: 0.76, metalness: 0.02,
       });
@@ -450,6 +451,7 @@ varying vec3 vIntWorldNormal;
       }
 
       const mats = {
+        interiorUniforms, webgpu: !!renderer.isWebGPURenderer,
         asphalt, sidewalk, grass, concrete, curb, tactile,
         roadLineWhite, roadLineYellow, water, darkMetal, lightMetal, utilBox, shelterGlass,
         benchWood, signRed, planterStone, shrubMat, schoolGround,

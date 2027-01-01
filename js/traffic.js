@@ -10,6 +10,7 @@ export class TrafficSystem {
     this.gltfLoader = gltfLoader;
     this.peds = [];
     this.cars = [];
+    this.vehicles = [];
     this.pedTemplates = [];
     this.carTemplates = [];
   }
@@ -72,6 +73,7 @@ export class TrafficSystem {
       shade.position.y = 0.021;
       car.add(shade);
       this.scene.add(car);
+      this.vehicles.push(car);
       if (r.len > 65 && r.w >= 6 && idx < 6) {
         const [a,b] = r.pts;
         const dx=b[0]-a[0], dz=b[1]-a[1];
@@ -87,6 +89,7 @@ export class TrafficSystem {
         parking.position.set(a[0]+dx*location-dz/r.len*offset,.04,a[1]+dz*location+dx/r.len*offset);
         parking.rotation.y = Math.atan2(dx,dz);
         this.scene.add(parking);
+        this.vehicles.push(parking);
       }
       this.cars.push({
         mesh: car,
@@ -98,6 +101,8 @@ export class TrafficSystem {
         laneOff: main ? (r.follower ? -1.53 : -1.80) : r.len > 65 && r.w >= 6 && idx < 6 ? -1 : ((r.w || 8) >= 8 ? 1.8 : 0.9) * (idx % 2 === 0 ? 1 : -1),
       });
     });
+
+    this.update(0, new THREE.Vector3(px,0,pz), 'high');
 
     // Spawn 16 animated MPFB realistic pedestrians on nearby sidewalks & footpaths!
     const nearPaths = segments([...world.footPaths, ...world.drivableRoads])
@@ -182,10 +187,30 @@ export class TrafficSystem {
     };
   }
 
+  // Vehicle footprints in metres, including the bumper and side mirrors.
+  // Positive clearance outside the rectangle, negative inside.
+  clearance(x, z) {
+    let nearest = Infinity;
+    for (const car of this.vehicles) {
+      const dx = x-car.position.x, dz = z-car.position.z;
+      if (Math.abs(dx)>4 || Math.abs(dz)>4) continue;
+      const c = Math.cos(car.rotation.y), s = Math.sin(car.rotation.y);
+      const gap = Math.max(Math.abs(dx*c-dz*s)-1, Math.abs(dx*s+dz*c)-2.3);
+      nearest = Math.min(nearest,gap);
+    }
+    return nearest;
+  }
+
   update(dt, origin, tier) {
     const range = { high: 150, medium: 90, low: 60 }[tier];
     for (const c of this.cars) {
-      const p = this._advance(c, dt);
+      // Yield to a walker in this lane. The nose is local -Z.
+      const dx = origin.x-c.mesh.position.x, dz = origin.z-c.mesh.position.z;
+      const cs = Math.cos(c.mesh.rotation.y), sn = Math.sin(c.mesh.rotation.y);
+      const ahead = -dx*sn-dz*cs;
+      const brake = ahead>0 && Math.abs(dx*cs-dz*sn)<1.48
+        ? THREE.MathUtils.clamp((ahead-2.94)/4,0,1) : 1;
+      const p = this._advance(c, dt*brake);
       if (p) {
         c.mesh.position.set(p.x, 0.04, p.z);
         c.mesh.rotation.y = p.yaw + Math.PI;

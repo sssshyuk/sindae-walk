@@ -1,93 +1,79 @@
-let lastSceneTris = 0, lastSceneCalls = 0;
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { finish, cascades } from './finish.js?v=3';
-
-import { createMaterialLibrary } from './materials.js?v=3';
-import { WorldBuilder } from './world.js?v=3';
-import { PlayerController } from './player.js?v=3';
-import { TrafficSystem } from './traffic.js?v=3';
+import { createRenderer, createPipeline } from 'sindae/pipeline';
+import { createMaterialLibrary } from './materials.js?v=4';
+import { WorldBuilder } from './world.js?v=4';
+import { PlayerController } from './player.js?v=4';
+import { TrafficSystem } from './traffic.js?v=4';
 import { initUI } from './ui.js?v=3';
 
-const loaderEl = document.getElementById('loader');
-const loaderMsg = document.getElementById('loaderMsg');
-const loaderFill = document.getElementById('loaderFill');
-const setProgress = (pct, msg) => {
-  loaderFill.style.width = pct + '%';
-  if (msg) loaderMsg.textContent = msg;
-};
+export async function startWalk(fail) {
+  const loaderEl = document.getElementById('loader');
+  const loaderMsg = document.getElementById('loaderMsg');
+  const loaderFill = document.getElementById('loaderFill');
+  const setProgress = (pct, msg) => {
+    loaderFill.style.width = pct + '%';
+    if (msg) loaderMsg.textContent = msg;
+  };
 
-const canvas = document.getElementById('world');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-renderer.setSize(window.innerWidth, window.innerHeight, false);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.91;
+  const canvas = document.getElementById('world');
+  const renderer = await createRenderer(canvas, fail);
+  const backend = renderer.isWebGPURenderer ? 'webgpu' : 'webgl2';
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = renderer.isWebGPURenderer ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.91;
 
-const scene = new THREE.Scene();
-const dayFogCol = new THREE.Color(0xc2d2e2);
-const nightFogCol = new THREE.Color(0x14223a);
-scene.background = dayFogCol.clone();
-scene.fog = new THREE.FogExp2(dayFogCol.getHex(), 0.0048);
+  const scene = new THREE.Scene();
+  const dayFogCol = new THREE.Color(0xc2d2e2);
+  const nightFogCol = new THREE.Color(0x14223a);
+  scene.background = dayFogCol.clone();
+  scene.fog = new THREE.FogExp2(dayFogCol.getHex(), 0.0048);
 
-const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.25, 1100);
+  const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.25, 1100);
 
-// Physical Sun + Hemisphere Fill (balanced so hero front & back look uniform!)
-const hemi = new THREE.HemisphereLight(0xe6f0fc, 0x847d75, 0.81);
-scene.add(hemi);
+  // Physical Sun + Hemisphere Fill (balanced so hero front & back look uniform!)
+  const hemi = new THREE.HemisphereLight(0xe6f0fc, 0x847d75, 0.81);
+  scene.add(hemi);
 
-const fillLight = new THREE.DirectionalLight(0xf2f6ff, 0.27);
-fillLight.position.set(-75, 55, -80);
-scene.add(fillLight);
-const sun = new THREE.DirectionalLight(0xfff4e2, 3.15);
-sun.position.set(32.3, 125, 94.8);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.near = 10;
-sun.shadow.camera.far = 320;
-sun.shadow.camera.left = -95;
-sun.shadow.camera.right = 95;
-sun.shadow.camera.top = 95;
-sun.shadow.camera.bottom = -95;
-sun.shadow.bias = -0.0005;
-sun.shadow.normalBias = 0.03;
-scene.add(sun);
-scene.add(sun.target);
+  const fillLight = new THREE.DirectionalLight(0xf2f6ff, 0.27);
+  fillLight.position.set(-75, 55, -80);
+  scene.add(fillLight);
+  const sun = new THREE.DirectionalLight(0xfff4e2, 3.15);
+  sun.position.set(32.3, 125, 94.8);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.near = 10;
+  sun.shadow.camera.far = 320;
+  sun.shadow.camera.left = -95;
+  sun.shadow.camera.right = 95;
+  sun.shadow.camera.top = 95;
+  sun.shadow.camera.bottom = -95;
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.03;
+  scene.add(sun);
+  scene.add(sun.target);
 
-const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
-composer.addPass({
-  enabled: true, needsSwap: false, clear: false,
-  render(r) { lastSceneTris = r.info.render.triangles; lastSceneCalls = r.info.render.calls; },
-  setSize() {}
-});
-const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.14, 0.45, 0.92);
-const setEffects = finish(composer, scene, camera, bloomPass);
+  const draco = new DRACOLoader().setDecoderPath('./libs/draco/');
+  const gltfLoader = new GLTFLoader().setDRACOLoader(draco);
+  const rgbeLoader = new RGBELoader();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  if (!renderer.isWebGPURenderer) pmrem.compileEquirectangularShader();
 
-const draco = new DRACOLoader().setDecoderPath('./libs/draco/');
-const gltfLoader = new GLTFLoader().setDRACOLoader(draco);
-const rgbeLoader = new RGBELoader();
-const pmrem = new THREE.PMREMGenerator(renderer);
-pmrem.compileEquirectangularShader();
+  let dayEnv = null, nightEnv = null;
+  async function loadHdri(path) {
+    const tex = await rgbeLoader.loadAsync(path);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    const rt = pmrem.fromEquirectangular(tex);
+    tex.dispose();
+    return rt.texture;
+  }
 
-let dayEnv = null, nightEnv = null;
-async function loadHdri(path) {
-  const tex = await rgbeLoader.loadAsync(path);
-  tex.mapping = THREE.EquirectangularReflectionMapping;
-  const rt = pmrem.fromEquirectangular(tex);
-  tex.dispose();
-  return rt.texture;
-}
-
-try {
   setProgress(15, '지도와 PBR 텍스처를 불러오는 중...');
   const [manifest, mats, dayHdriTex, treeA, treeB] = await Promise.all([
     fetch('./data/manifest.json').then(r => r.json()),
@@ -132,7 +118,7 @@ try {
     return 'high';
   }
 
-  const shadows = cascades(scene, camera, sun);
+  const pipeline = createPipeline(renderer, scene, camera, sun, world, player, fail);
   let qualityTier = detectDefaultTier();
   let qualityReason = 'viewport-default';
   let fpsAutoDowngraded = false;
@@ -157,11 +143,8 @@ try {
       mats.setQualityTier(tier);
     }
     renderer.setSize(window.innerWidth, window.innerHeight, false);
-    setEffects(tier);
+    pipeline.setQuality(tier);
     player.simpleShadows = tier !== 'high';
-    shadows.enable(tier === 'high');
-    composer.setPixelRatio(renderer.getPixelRatio());
-    composer.setSize(window.innerWidth, window.innerHeight);
     console.log(`[QualityTier] tier=${qualityTier} reason=${qualityReason} viewport=${window.innerWidth}x${window.innerHeight} planarRefl=${isNight && qualityTier === 'high'} shadows=${sun.castShadow} dpr=${renderer.getPixelRatio().toFixed(2)}`);
   }
 
@@ -169,6 +152,7 @@ try {
 
   async function setNightMode(night) {
     isNight = night;
+    pipeline.setNight(night);
     mats.setNight(night);
     player.setNight(night);
     traffic.setNight(night);
@@ -189,8 +173,6 @@ try {
       hemi.color.setHex(0x5578b8);
       hemi.groundColor.setHex(0x4a3d32);
       renderer.toneMappingExposure = 1.18;
-      bloomPass.strength = 0.34;
-      bloomPass.threshold = 0.76;
     } else {
       scene.environment = dayEnv;
       scene.background = dayEnv || dayFogCol;
@@ -203,8 +185,6 @@ try {
       hemi.color.setHex(0xe4effc);
       hemi.groundColor.setHex(0x7c766e);
       renderer.toneMappingExposure = 0.91;
-      bloomPass.strength = 0.14;
-      bloomPass.threshold = 0.92;
     }
   }
 
@@ -217,6 +197,7 @@ try {
     setNight: setNightMode,
     getQualityTier() {
       return {
+        backend,
         tier: qualityTier,
         reason: qualityReason,
         avgFps: measuredAvgFps,
@@ -227,8 +208,8 @@ try {
     },
     getStats() {
       return {
-        triangles: lastSceneTris || renderer.info.render.triangles,
-        calls: lastSceneCalls || renderer.info.render.calls,
+        backend,
+        ...pipeline.stats(),
         geometries: renderer.info.memory.geometries,
         textures: renderer.info.memory.textures,
         chunks: world.loadedChunks.size,
@@ -302,8 +283,7 @@ try {
   });
 
   function animate(now) {
-    requestAnimationFrame(animate);
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const dt = THREE.MathUtils.clamp((now - last) / 1000, 0, .05);
     last = now;
 
     // Automatic FPS monitor: evaluate over first 90 rendered frames (~1.5-3s on real GPU) and every 90 frames thereafter
@@ -319,7 +299,7 @@ try {
       }
     }
 
-    player.update(dt, world);
+    player.update(dt, world, traffic);
     traffic.update(dt, player.root.position, qualityTier);
     if (ui && ui.update) ui.update(); else if (ui && ui.drawMinimap) ui.drawMinimap();
 
@@ -334,14 +314,15 @@ try {
     }
 
     world.updateVisibility(player.root.position.x, player.root.position.z, qualityTier);
-    shadows.update();
-    bloomPass.enabled = qualityTier === "high" || (qualityTier === "medium" && isNight);
+
     world.wind.value = now * 0.001;
-    if (qualityTier === 'low') {
-      renderer.render(scene, camera);
-      lastSceneTris = renderer.info.render.triangles;
-      lastSceneCalls = renderer.info.render.calls;
-    } else composer.render();
+    try {
+      pipeline.render(qualityTier);
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    requestAnimationFrame(animate);
   }
   requestAnimationFrame(animate);
 
@@ -349,16 +330,12 @@ try {
     const w = window.innerWidth, h = window.innerHeight;
     camera.aspect = w / h;
     player.resizeCamera();
-    shadows.resize();
     const targetTier = fpsAutoDowngraded ? qualityTier : detectDefaultTier();
     if (targetTier !== qualityTier) {
       applyQualityTier(targetTier, 'viewport-resize');
     } else {
       renderer.setSize(w, h, false);
-      composer.setSize(w, h);
+      pipeline.resize();
     }
   });
-} catch (err) {
-  console.error('Init error:', err);
-  loaderMsg.textContent = '초기화 오류: ' + err.message;
 }

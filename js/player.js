@@ -12,6 +12,78 @@ const RUN = 2.48 / 0.72;
 const START = 0.50;
 const startTravel = t => t < START ? WALK * t * t : WALK * (t - START / 2);
 
+// Apply a small secondary motion after the authored rig. The anchor is
+// animated by the clip. The tips lag behind turns and forward acceleration.
+class GarmentMotion {
+  constructor(model) {
+    this.hair = model.getObjectByName('locks');
+    this.anchor = new THREE.Quaternion();
+    this.delta = new THREE.Quaternion();
+    this.rotation = new THREE.Euler();
+    this.pieces = [];
+    model.traverse(o => {
+      if (!o.isSkinnedMesh || !['Top','Rib'].includes(o.material.name)) return;
+      // The hem, pocket and seams all use the same continuous offsets in
+      // bind space, without changing the shape around the neck or the hands.
+      const geo = o.geometry;
+      const pos = geo.attributes.position;
+      const shape = new THREE.Float32BufferAttribute(new Float32Array(pos.count*3),3);
+      for (let i=0;i<pos.count;i++) {
+        const x=pos.getX(i), y=pos.getY(i), z=pos.getZ(i);
+        const weight = Math.max(0,1-Math.abs(y-.94)/.27) *
+          (1-THREE.MathUtils.smoothstep(Math.abs(x),.18,.25));
+        const fold = Math.sin(41*y + 6*x + 3*z);
+        shape.setXYZ(i, .002*weight*x, .005*weight*fold, .007*weight*fold);
+      }
+      geo.morphTargetsRelative = true;
+      geo.morphAttributes.position = [shape];
+      o.updateMorphTargets();
+      this.pieces.push(o);
+    });
+    this.reset();
+  }
+
+  reset() {
+    this.restore();
+    this.swing = this.angularSpeed = this.lift = this.speed = 0;
+    this.lastSpeed = this.flutter = 0;
+    for (const piece of this.pieces) piece.morphTargetInfluences[0] = 0;
+  }
+
+  restore() {
+    // AnimationMixer skips unchanged bindings. Never integrate the offset
+    // back into the next clip sample.
+    if (this.applied) this.hair.quaternion.copy(this.anchor);
+    this.applied = false;
+  }
+
+  apply(dt, velocity, turn, phase) {
+    const pace = Math.min(velocity / RUN,1);
+    const acceleration = THREE.MathUtils.clamp((velocity-this.lastSpeed)/dt,-7,7);
+    this.lastSpeed = velocity;
+    const twist = THREE.MathUtils.clamp(-turn*.018,-.105,.105);
+    const lift = Math.max(0,pace*.09 + acceleration*.006);
+    // Substeps keep the damped response stable at low frame rates.
+    const steps = Math.ceil(dt*120);
+    const h = dt/steps;
+    for (let i=0;i<steps;i++) {
+      this.angularSpeed += (165*(twist-this.swing)-18*this.angularSpeed)*h;
+      this.swing += this.angularSpeed*h;
+      this.speed += (185*(lift-this.lift)-20*this.speed)*h;
+      this.lift += this.speed*h;
+    }
+    if (this.hair) {
+      this.anchor.copy(this.hair.quaternion);
+      this.rotation.set(Math.max(0,this.lift),0,this.swing);
+      this.hair.quaternion.multiply(this.delta.setFromEuler(this.rotation));
+      this.applied = true;
+    }
+    const flutter = Math.sin(4*Math.PI*phase)*Math.sqrt(pace);
+    this.flutter = THREE.MathUtils.damp(this.flutter,flutter,17,dt);
+    for (const piece of this.pieces) piece.morphTargetInfluences[0] = this.flutter;
+  }
+}
+
 export class PlayerController {
   constructor(scene, camera, gltfLoader, spawn) {
     this.scene = scene;
@@ -145,6 +217,7 @@ export class PlayerController {
         }
       }
     });
+    this.garment = new GarmentMotion(this.model);
     this.root.add(this.model);
 
     if (gltf.animations && gltf.animations.length) {
@@ -165,6 +238,7 @@ export class PlayerController {
   }
 
   setAnimOverride(name, timeSec = 0) {
+    this.garment?.reset();
     if (!name) {
       this.animOverride = null;
       this.activeAction?.stop();
@@ -206,6 +280,8 @@ export class PlayerController {
   }
 
   teleport(x, z, yaw = 0) {
+    this.garment?.reset();
+    this.cameraLift = 0;
     // Stand beside the guidance tiles. Keep the map origin unchanged.
     const offset = x === this.spawn.x && z === this.spawn.z ? 0.54 : 0;
     this.root.position.set(x - Math.cos(yaw)*offset, 0.03, z + Math.sin(yaw)*offset);
@@ -215,7 +291,7 @@ export class PlayerController {
     this.root.rotation.y = yaw;
   }
 
-  update(dt, world) {
+  update(dt, world, traffic) {
     let ix = this.moveInput.x;
     let iy = this.moveInput.y;
     if (this.keys['KeyW'] || this.keys['ArrowUp']) iy += 1;
@@ -225,6 +301,7 @@ export class PlayerController {
 
     const mag = Math.hypot(ix, iy);
     let moved = 0;
+    const previousYaw = this.yaw;
     if (mag > 0.05 && !this.animOverride) {
       const nx = ix / mag, ny = iy / mag;
       const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
@@ -233,8 +310,9 @@ export class PlayerController {
       const travel = this.running ? step * RUN :
         startTravel(this.walkTime + step) - startTravel(this.walkTime);
       const p = this.root.position, x = p.x, z = p.z;
-      if (!world.collides(x + dirX * travel, z)) p.x += dirX * travel;
-      if (!world.collides(p.x, z + dirZ * travel)) p.z += dirZ * travel;
+      const open = (x,z) => !world.collides(x,z) && (!traffic || traffic.clearance(x,z) > .32);
+      if (open(x + dirX * travel, z)) p.x += dirX * travel;
+      if (open(p.x, z + dirZ * travel)) p.z += dirZ * travel;
       moved = Math.hypot(p.x - x, p.z - z);
       const target = Math.atan2(dirX, dirZ);
       const diff = Math.atan2(Math.sin(target-this.yaw), Math.cos(target-this.yaw));
@@ -260,7 +338,10 @@ export class PlayerController {
         this.activeAction.timeScale = 0;
         this.activeAction.time = launching ? this.walkTime : (this.walkTime - START) % 1;
       }
+      this.garment.restore();
       this.mixer.update(dt);
+      const phase = this.activeAction === this.actions.run ? this.actions.run.time/.72 : this.walkTime;
+      this.garment.apply(dt,moved/dt,(this.yaw-previousYaw)/dt,phase);
     }
     for (const {bone, shadow} of this.soles) {
       if (!bone) continue;
@@ -270,10 +351,10 @@ export class PlayerController {
     this.sunDisc.visible = this.simpleShadows && !this.isNight;
     const {x,z} = this.root.position;
     this.sunDisc.position.set(x-.19,.047,z-.56);
-    this.updateCamera(dt);
+    this.updateCamera(dt,traffic);
   }
 
-  updateCamera() {
+  updateCamera(dt, traffic) {
     if (this.overrideCamera) {
       const { pos, look } = this.overrideCamera;
       this.camera.position.set(pos[0], pos[1], pos[2]);
@@ -286,6 +367,20 @@ export class PlayerController {
     const d = Math.cos(this.camPitch) * back;
     this.camera.position.set(x - fx*d - fz*right, y + 1.46 + back*Math.sin(this.camPitch),
       z - fz*d + fx*right);
+    if (traffic) {
+      // Sample the sightline, without changing the user's orbit or pitch.
+      // A car close to the walker needs more clearance than one at the lens.
+      const eye = this.camera.position;
+      let lift = 0;
+      for (let i=2;i<=12;i++) {
+        const t = i/12;
+        const gap = traffic.clearance(x+(eye.x-x)*t,z+(eye.z-z)*t);
+        const weight = 1-THREE.MathUtils.smoothstep(gap,0,.9);
+        lift = Math.max(lift,weight*Math.max(0,3.95-1.27*t-eye.y));
+      }
+      this.cameraLift = THREE.MathUtils.damp(this.cameraLift,lift,lift>this.cameraLift ? 19 : 5,dt);
+      eye.y += this.cameraLift;
+    }
     this.camera.lookAt(x - fz*aim, y + 1.01, z + fx*aim);
   }
 }

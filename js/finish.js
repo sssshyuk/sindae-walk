@@ -1,3 +1,8 @@
+import * as THREE from 'three';
+export { Reflector } from 'three/addons/objects/Reflector.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { CSM } from 'three/addons/csm/CSM.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
@@ -88,5 +93,49 @@ export function cascades(scene, camera, sun) {
       }
       csm.update();
     }
+  };
+}
+
+
+export function createRenderer(canvas) {
+  return new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+}
+
+export function createPipeline(renderer, scene, camera, sun) {
+  // Count the complete frame, including mirrors, shadows and post passes,
+  // using the same reset boundary as the WebGPU pipeline.
+  renderer.info.autoReset = false;
+  let night = false;
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.14, 0.45, 0.92);
+  const setEffects = finish(composer, scene, camera, bloomPass);
+
+  const shadows = cascades(scene, camera, sun);
+  function resize() {
+    shadows.resize();
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(innerWidth, innerHeight);
+  }
+  return {
+    resize,
+    setQuality(tier) {
+      setEffects(tier);
+      shadows.enable(tier === 'high');
+      resize();
+    },
+    setNight(value) {
+      night = value;
+      bloomPass.strength = night ? .34 : .14;
+      bloomPass.threshold = night ? .76 : .92;
+    },
+    render(tier) {
+      shadows.update();
+      bloomPass.enabled = tier === 'high' || (tier === 'medium' && night);
+      renderer.info.reset();
+      if (tier === 'low') renderer.render(scene, camera);
+      else composer.render();
+    },
+    stats: () => ({ triangles: renderer.info.render.triangles, calls: renderer.info.render.calls }),
   };
 }

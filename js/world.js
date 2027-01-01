@@ -1,7 +1,7 @@
 import { streetProps, utilitySpan } from './street.js?v=3';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Reflector } from 'three/addons/objects/Reflector.js';
+import { Reflector } from 'sindae/pipeline';
 
 const WET_ROAD_REFLECTOR_SHADER = {
   name: 'WetRoadReflectorShader',
@@ -253,7 +253,7 @@ function openingPavement(project) {
 
 // Keep one draw per material and tile. Reuse the vertex buffer while the
 // player walks. Only the list of nearby triangles changes as cells enter view.
-function mergeDetails(parts, batches) {
+function mergeDetails(parts, webgpu) {
   const cells = new Map();
   for (const g of parts) {
     const p = g.attributes.position;
@@ -275,10 +275,9 @@ function mergeDetails(parts, batches) {
   }
   const geo = mergeGeometries(ordered, false);
   const ids = total < 65536 ? new Uint16Array(total) : new Uint32Array(total);
-  geo.setIndex(new THREE.BufferAttribute(ids,1).setUsage(THREE.DynamicDrawUsage));
+  geo.setIndex(new THREE.BufferAttribute(ids,1).setUsage(webgpu ? THREE.StaticDrawUsage : THREE.DynamicDrawUsage));
   geo.setDrawRange(0,0);
-  batches.push({geo,ranges});
-  return geo;
+  return {geo,ranges,webgpu};
 }
 
 function updateDetails(batch, x, z, range) {
@@ -294,9 +293,12 @@ function updateDetails(batch, x, z, range) {
     for (let i=cell.start; i<cell.end; i++) index.array[n++]=i;
   }
   geo.setDrawRange(0,n);
+  batch.mesh.visible = n > 0;
   if (n) {
     index.clearUpdateRanges();
-    index.addUpdateRange(0,n);
+    // Three r170 expands GPU index buffers to 32-bit and misinterprets
+    // partial upload lengths. Upload the full array only when cells change.
+    if (!batch.webgpu) index.addUpdateRange(0,n);
     index.needsUpdate=true;
   }
 }
@@ -1075,10 +1077,12 @@ export class WorldBuilder {
     const nearOnly = new Set(['roadLineWhite','signs','signGlow','shrubMat','planterStone','wetPuddle','wetRefl','wetReflSign','storeSpill']);
     for (const [key, list] of Object.entries(buckets)) {
       if (!list.length) continue;
-      const merged = nearOnly.has(key) && list.every(g => !g.index)
-        ? mergeDetails(list, this.detailBatches) : mergeGeometries(list, false);
+      const detail = nearOnly.has(key) && list.every(g => !g.index)
+        ? mergeDetails(list, this.mats.webgpu) : null;
+      const merged = detail ? detail.geo : mergeGeometries(list, false);
       if (!merged) continue;
       const mesh = new THREE.Mesh(merged, this.mats[key]);
+      if (detail) this.detailBatches.push({...detail,mesh});
       mesh.receiveShadow = true;
       if (castShadowKeys.has(key)) mesh.castShadow = true;
       group.add(mesh);
