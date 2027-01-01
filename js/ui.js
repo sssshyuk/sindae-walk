@@ -1,3 +1,5 @@
+import { initDistrictMap } from './district-map.js?v=6';
+
 export function initUI({ manifest, player, world, onToggleNight }) {
   const btnTime = document.getElementById('btnTime');
   const timeIcon = document.getElementById('timeIcon');
@@ -151,7 +153,9 @@ export function initUI({ manifest, player, world, onToggleNight }) {
     if (document.hidden) cancelInput();
   });
 
-  // Minimap renderer (Tenjin-style radar + FOV cone!)
+  const map = initDistrictMap(manifest,player,world,cancelInput);
+
+  // Minimap renderer
   function drawMinimap() {
     const W = mmCanvas.width, H = mmCanvas.height;
     mmCtx.fillStyle = '#141b26';
@@ -213,7 +217,8 @@ export function initUI({ manifest, player, world, onToggleNight }) {
   }
 
   return {
-    update() { syncRun(); drawMinimap(); },
+    get mapOpen() { return map.open; },
+    update() { syncRun(); map.updateLocation(); drawMinimap(); },
     drawMinimap,
     setNightUI(night) {
       isNight = night;

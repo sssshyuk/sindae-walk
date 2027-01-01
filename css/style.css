@@ -91,3 +91,50 @@ html,body,#app{width:100%;height:100%;overflow:hidden;background:#10151e;font-fa
   .pill-btn { padding:6px 9px }
 }
 .popup { max-height:calc(100dvh - 80px); overflow-y:auto; touch-action:pan-y }
+
+/* Full-screen north-up map */
+.minimap-wrap{display:block;cursor:zoom-in;touch-action:manipulation}
+.map-expand,#districtMap button svg,.map-logo svg{width:22px;height:22px;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;fill:none}
+.map-expand{position:absolute;right:4px;bottom:4px;color:white;padding:3px;background:rgba(12,23,37,.85);border-radius:6px}
+.minimap-wrap:focus-visible,#districtMap button:focus-visible{outline:3px solid #38bdf8;outline-offset:2px}
+#districtMap{width:100%;max-width:none;height:100%;max-height:none;inset:0;margin:0;border:0;background:#e8eadf;color:#172a40;overscroll-behavior:none}
+#districtMap[open]{display:flex;flex-direction:column}
+#districtMap::backdrop{background:#10151e}
+#districtMap button{display:flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;color:inherit;font:inherit;font-weight:700;letter-spacing:-.03em;border:0;background:transparent;min-width:44px;min-height:44px}
+#districtMap button:disabled{opacity:.38;cursor:default}
+#districtMap button:active{opacity:.7}
+.map-header{display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 10px max(20px,env(safe-area-inset-left));background:#111e2e;color:#fff;box-shadow:0 2px 14px #172b4140;z-index:1}
+.map-logo{display:grid;place-items:center;background:#20374d;color:#62d1ff;border-radius:12px;width:40px;height:40px;flex-shrink:0}
+.map-title{flex:1;min-width:0}
+.map-title h2{font-size:18px;line-height:1.45;letter-spacing:-.04em}
+.map-title p{font-size:13px;line-height:1.6;color:#c5d5e4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#districtMap #closeMap{background:#ffffff15;border-radius:50%;flex-shrink:0}
+.map-view{position:relative;flex:1;min-height:0;overflow:hidden;--pad:16px;--right:max(var(--pad),env(safe-area-inset-right));--bottom:max(9px,env(safe-area-inset-bottom));--left:max(var(--pad),env(safe-area-inset-left))}
+#districtCanvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#districtCanvas:active{cursor:grabbing}
+.map-north,.map-actions,.map-zoom{position:absolute;background:#fff;box-shadow:0 2px 8px #132f4930,0 0 0 1px #10263c13}
+.map-north{right:var(--right);top:var(--pad);width:44px;height:44px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font:bold 11px sans-serif;pointer-events:none}
+.map-north svg{width:18px;height:18px}
+.map-actions{display:flex;align-items:center;left:var(--left);bottom:calc(28px + var(--bottom));font-size:14px;border-radius:13px}
+#districtMap .map-actions button{padding:0 15px}
+#districtMap .map-actions svg{width:18px;height:18px}
+#districtMap #locateMap{color:#0068d9}
+.map-actions:before{content:"";background:#d6dee8;height:20px;width:1px;order:1}
+#fitMap{order:2;border-radius:0 13px 13px 0}
+#districtMap #fitMap[aria-pressed="true"]{background:#e4f2ff;color:#005bbb}
+.map-zoom{display:grid;right:var(--right);bottom:calc(28px + var(--bottom));border-radius:13px}
+.map-zoom:before{content:"";height:1px;background:#d6dee8;margin:0 10px;order:1}
+#zoomOut{order:2}
+.map-credit,#mapScale{position:absolute;bottom:var(--bottom);color:#334b5e;font-size:11px;line-height:16px;white-space:nowrap;text-align:center}
+.map-credit{right:var(--right);background:#ffffffd9;padding:1px 6px;text-decoration:none;border-radius:4px}
+#mapScale{left:var(--left);font-weight:700;border-bottom:2px solid #334b5e;text-shadow:0 0 3px white,0 0 3px white;pointer-events:none}
+#mapScale:before,#mapScale:after{content:"";background:#334b5e;width:2px;height:5px;position:absolute;bottom:0}
+#mapScale:before{left:0}#mapScale:after{right:0}
+@media(max-width:480px),(max-height:480px){
+  .map-view{--pad:10px}
+  .map-header{gap:8px;padding:calc(6px + env(safe-area-inset-top)) max(9px,env(safe-area-inset-right)) 6px max(13px,env(safe-area-inset-left))}
+  .map-title h2{font-size:16px}
+  .map-title p{font-size:12px}
+  .map-logo{display:none}
+  #districtMap .map-actions button{padding:0 12px;font-size:13px}
+}

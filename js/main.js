@@ -7,7 +7,7 @@ import { createMaterialLibrary } from './materials.js?v=4';
 import { WorldBuilder } from './world.js?v=4';
 import { PlayerController } from './player.js?v=5';
 import { TrafficSystem } from './traffic.js?v=4';
-import { initUI } from './ui.js?v=5';
+import { initUI } from './ui.js?v=6';
 
 export async function startWalk(fail) {
   const loaderEl = document.getElementById('loader');
@@ -283,6 +283,13 @@ export async function startWalk(fail) {
   });
 
   function animate(now) {
+    if (ui.mapOpen) {
+      // Pause movement, streaming, rendering and the FPS window together.
+      last = fpsWindowStart = now;
+      fpsFrameCount = 0;
+      requestAnimationFrame(animate);
+      return;
+    }
     const dt = THREE.MathUtils.clamp((now - last) / 1000, 0, .15);
     last = now;
 

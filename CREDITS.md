@@ -47,3 +47,6 @@
 
 ## 7. 표정과 헤어 보정
 - 4단계의 `models/jeonha_v3.glb`는 앞서 사용한 얼굴 사진과 눈, 피부, 모발 텍스처를 유지했다. 눈꺼풀과 입 주변 형태, 앞머리와 관자놀이의 헤어 카드를 직접 조정했다. 시선, 눈 깜빡임과 피부의 거칠기 변화는 프로젝트 코드로 처리한다. 새 외부 사진이나 인물 자료를 추가하지 않았다.
+
+## 8. 전체 화면 지도
+- `data/district.json`은 프로젝트의 기존 OpenStreetMap 타일 16개에서 도로, 건물, 토지 이용과 하천 정보를 추려 m 단위로 반올림한 자료다. [© OpenStreetMap 기여자](https://www.openstreetmap.org/copyright), [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)을 따른다. 지도 안에 출처와 링크를 표시한다. 장소 이름과 이동 지점은 기존 게임의 `data/manifest.json`에 따른다.

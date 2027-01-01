@@ -39,7 +39,7 @@
     }
   }
   try {
-    const { startWalk } = await import('./main.js?v=5');
+    const { startWalk } = await import('./main.js?v=6');
     await startWalk(fail);
   } catch (error) {
     fail(error);
