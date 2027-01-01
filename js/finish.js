@@ -41,7 +41,7 @@ export function cascades(scene, camera, sun) {
   const csm = new CSM({
     parent: scene, camera, cascades: 2, maxFar: 155,
     shadowMapSize: 1536, lightDirection: sun.position.clone().normalize().negate(),
-    shadowBias: -0.0002, lightFar: 550
+    shadowBias: -0.000055, lightFar: 370, lightMargin: 130
   });
   const originals = new Map();
   function register(root) {
@@ -84,7 +84,7 @@ export function cascades(scene, camera, sun) {
       for (const light of csm.lights) {
         light.intensity = sun.intensity;
         light.color.copy(sun.color);
-        light.shadow.normalBias = 0.025;
+        light.shadow.normalBias = 0.012;
       }
       csm.update();
     }

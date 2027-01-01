@@ -1,18 +1,32 @@
 import * as THREE from 'three';
 
+// Metres in the approved opening shot, relative to the moving character.
+const CAMERAS = {
+  desktop: { back: 3.45, right: -0.83, aim: -0.60, fov: 44 },
+  fold: { back: 3.55, right: -0.67, aim: -0.485, fov: 46 },
+  portrait: { back: 3.73, right: -0.225, aim: -0.144, fov: 49 },
+  landscape: { back: 3.62, right: -0.83, aim: -0.60, fov: 46 },
+};
+const WALK = 1.24;
+const RUN = 2.48 / 0.72;
+const START = 0.50;
+const startTravel = t => t < START ? WALK * t * t : WALK * (t - START / 2);
+
 export class PlayerController {
   constructor(scene, camera, gltfLoader, spawn) {
     this.scene = scene;
     this.camera = camera;
     this.gltfLoader = gltfLoader;
     this.root = new THREE.Group();
-    this.root.position.set(spawn.x, 0, spawn.z);
+    this.spawn = spawn;
+    this.teleport(spawn.x, spawn.z, spawn.yaw);
     this.scene.add(this.root);
 
     this.yaw = spawn.yaw || 0;
     this.camYaw = this.yaw;
-    this.camPitch = 0.09;
-    this.camDist = 3.85;
+    this.camPitch = 0;
+    this.walkTime = 0;
+    this.resizeCamera();
     this.running = false;
     this.moveInput = { x: 0, y: 0 };
     this.keys = {};
@@ -34,22 +48,45 @@ export class PlayerController {
     shGeo.rotateX(-Math.PI / 2);
     const shMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false });
     this.shadowDisc = new THREE.Mesh(shGeo, shMat);
-    this.shadowDisc.position.y = 0.045;
+    this.shadowDisc.position.y = 0.013;
+    this.shadowDisc.scale.set(.68, 1, .84);
+    this.soles = ['footL','footR'].map(name => {
+      const shadow = this.shadowDisc.clone();
+      shadow.material = shMat.clone();
+      shadow.scale.set(.24, 1, .44);
+      this.root.add(shadow);
+      return { name, shadow };
+    });
     this.root.add(this.shadowDisc);
+
+    // Soft projected shadow on devices without shadow maps. Keep the sun
+    // direction fixed when the player orbits or turns in place.
+    this.sunDisc = this.shadowDisc.clone();
+    this.sunDisc.material = shMat.clone();
+    this.sunDisc.material.opacity = .78;
+    this.sunDisc.scale.set(.63,1,1.61);
+    this.sunDisc.rotation.y = Math.atan2(32.3,94.8);
+    this.scene.add(this.sunDisc);
 
     // Subtle warm local street-fill light active at night so hero & nearby sidewalk read clearly!
     this.nightFill = new THREE.PointLight(0xffe0b2, 0.0, 22, 1.3);
     this.nightFill.position.set(0, 3.2, 1.6);
     this.root.add(this.nightFill);
 
+    this.simpleShadows = false;
     this._bindKeyboard();
   }
 
   setNight(isNight) {
-    this.nightFill.intensity = isNight ? 3.6 : 0.0;
+    this.nightFill.intensity = isNight ? 4.1 : 0.0;
+    this.isNight = isNight;
   }
 
   _bindKeyboard() {
+    window.addEventListener('blur', () => {
+      if (this.keys.ShiftLeft || this.keys.ShiftRight) this.running = false;
+      this.keys = {};
+    });
     window.addEventListener('keydown', (e) => {
       this.keys[e.code] = true;
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.running = true;
@@ -61,23 +98,18 @@ export class PlayerController {
   }
 
   async loadModel() {
-    const gltf = await this.gltfLoader.loadAsync('./models/jeonha_v2.glb');
+    const gltf = await this.gltfLoader.loadAsync('./models/jeonha_v3.glb');
     this.model = gltf.scene;
-    const box = new THREE.Box3().setFromObject(this.model);
-    const h = box.max.y - box.min.y;
-    if (h > 0.1) {
-      const s = 1.72 / h;
-      this.model.scale.setScalar(s);
-      box.setFromObject(this.model);
-      this.model.position.y = -box.min.y;
-    }
+    // The asset is in metres with the sole plane at local Y=0.
+    for (const foot of this.soles) foot.bone = this.model.getObjectByName(foot.name);
     this.model.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = true;
         o.receiveShadow = true;
-        if (o.material && o.material.name && (o.material.name.includes('Top_') || o.material.name.includes('Trim_'))) { o.material.roughness = 0.96; o.material.envMapIntensity = 0.42; }
+        o.frustumCulled = false; // Animated limbs can extend beyond the bind bounds.
+        if (['Top', 'Rib'].includes(o.material.name)) o.material.envMapIntensity = 0.52;
         let m = o.material;
-        if (m.name.startsWith('Skin_')) {
+        if (m.name === 'Skin') {
           const pixels = new Uint8Array(128*128*4);
           for (let i=0; i<pixels.length; i+=4) {
             pixels.set([119+Math.random()*18,119+Math.random()*18,254,255],i);
@@ -98,18 +130,18 @@ export class PlayerController {
             `);
           };
         }
-        if (m && (m.name || '').includes('HairStrands')) {
+        if (m.name === 'Strand') {
           const hair = new THREE.MeshPhysicalMaterial();
           THREE.MeshStandardMaterial.prototype.copy.call(hair,m);
           hair.defines = { STANDARD: '', PHYSICAL: '' };
           hair.anisotropy = 0.58;
           hair.anisotropyRotation = Math.PI/2;
           o.material = m = hair;
-          m.alphaTest = 0.14;
-          m.transparent = true;
+          m.alphaTest = 0.38;
+          m.transparent = false;
           m.side = THREE.DoubleSide;
           m.depthWrite = true;
-          m.roughness = 0.56;
+          m.roughness = 0.69;
         }
       }
     });
@@ -119,9 +151,11 @@ export class PlayerController {
       this.mixer = new THREE.AnimationMixer(this.model);
       for (const clip of gltf.animations) {
         const key = clip.name.toLowerCase();
-        if (key.includes('idle')) this.actions.idle = this.mixer.clipAction(clip);
-        else if (key.includes('walk')) this.actions.walk = this.mixer.clipAction(clip);
-        else if (key.includes('run')) this.actions.run = this.mixer.clipAction(clip);
+        this.actions[key] = this.mixer.clipAction(clip);
+        if (key === 'start') {
+          this.actions.start.setLoop(THREE.LoopOnce, 1);
+          this.actions.start.clampWhenFinished = true;
+        }
       }
       this._play('idle');
       this.mixer.update(0.016);
@@ -133,6 +167,9 @@ export class PlayerController {
   setAnimOverride(name, timeSec = 0) {
     if (!name) {
       this.animOverride = null;
+      this.activeAction?.stop();
+      this.activeAction = null;
+      this.walkTime = 0;
       this._play('idle');
       return;
     }
@@ -149,17 +186,30 @@ export class PlayerController {
     this.mixer.update(0);
   }
 
-  _play(name) {
+  _play(name, duration = 0.14) {
     if (this.animOverride) return;
-    const next = this.actions[name] || this.actions.idle;
-    if (!next || next === this.activeAction) return;
-    if (this.activeAction) this.activeAction.fadeOut(0.18);
-    next.reset().fadeIn(0.18).play();
+    const next = this.actions[name];
+    if (next === this.activeAction) return;
+    const previous = this.activeAction;
+    next.reset().play();
+    if (previous && duration > 0) next.crossFadeFrom(previous, duration, false);
+    else previous?.stop();
     this.activeAction = next;
   }
 
+  resizeCamera() {
+    const a = this.camera.aspect;
+    this.frame = a < .82 ? CAMERAS.portrait : a < 1.32 ? CAMERAS.fold :
+      a > 2 ? CAMERAS.landscape : CAMERAS.desktop;
+    this.camera.fov = this.frame.fov;
+    this.camera.updateProjectionMatrix();
+  }
+
   teleport(x, z, yaw = 0) {
-    this.root.position.set(x, 0, z);
+    // Stand beside the guidance tiles. Keep the map origin unchanged.
+    const offset = x === this.spawn.x && z === this.spawn.z ? 0.54 : 0;
+    this.root.position.set(x - Math.cos(yaw)*offset, 0.03, z + Math.sin(yaw)*offset);
+    this.walkTime = 0;
     this.yaw = yaw;
     this.camYaw = yaw;
     this.root.rotation.y = yaw;
@@ -174,37 +224,52 @@ export class PlayerController {
     if (this.keys['KeyA'] || this.keys['ArrowLeft']) ix -= 1;
 
     const mag = Math.hypot(ix, iy);
-    if (mag > 0.05) {
-      const nx = ix / Math.max(1, mag);
-      const ny = iy / Math.max(1, mag);
-      const fwdX = Math.sin(this.camYaw), fwdZ = Math.cos(this.camYaw);
-      const rgtX = -fwdZ, rgtZ = fwdX;
-      const dirX = fwdX * ny + rgtX * nx;
-      const dirZ = fwdZ * ny + rgtZ * nx;
-      const speed = this.running ? 6.4 : 2.8;
-      const tx = this.root.position.x + dirX * speed * dt;
-      const tz = this.root.position.z + dirZ * speed * dt;
-      if (!world.collides(tx, this.root.position.z)) this.root.position.x = tx;
-      if (!world.collides(this.root.position.x, tz)) this.root.position.z = tz;
-      const targetYaw = Math.atan2(dirX, dirZ);
-      let diff = targetYaw - this.yaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
+    let moved = 0;
+    if (mag > 0.05 && !this.animOverride) {
+      const nx = ix / mag, ny = iy / mag;
+      const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
+      const dirX = fx * ny - fz * nx, dirZ = fz * ny + fx * nx;
+      const step = dt * Math.min(1, mag);
+      const travel = this.running ? step * RUN :
+        startTravel(this.walkTime + step) - startTravel(this.walkTime);
+      const p = this.root.position, x = p.x, z = p.z;
+      if (!world.collides(x + dirX * travel, z)) p.x += dirX * travel;
+      if (!world.collides(p.x, z + dirZ * travel)) p.z += dirZ * travel;
+      moved = Math.hypot(p.x - x, p.z - z);
+      const target = Math.atan2(dirX, dirZ);
+      const diff = Math.atan2(Math.sin(target-this.yaw), Math.cos(target-this.yaw));
       this.yaw += diff * Math.min(1, dt * 10);
       this.root.rotation.y = this.yaw;
-      this._play(this.running ? 'run' : 'walk');
-    } else {
-      this._play('idle');
     }
 
-    if (this.mixer) {
-      if (this.animOverride) {
-        if (this.activeAction) this.activeAction.time = this.animOverride.timeSec;
-        this.mixer.update(0);
+    if (this.mixer && !this.animOverride && dt > 0) {
+      if (moved < 1e-9) {
+        this.walkTime = 0;
+        this._play('idle');
+      } else if (this.running) {
+        this.walkTime = START;
+        this._play('run');
+        this.actions.run.timeScale = moved / (dt * RUN);
       } else {
-        this.mixer.update(dt);
+        // Resolve phase from actual horizontal distance, even for partial joystick input.
+        const distance = startTravel(this.walkTime) + moved;
+        this.walkTime = distance < .31 ? Math.sqrt(distance / WALK) : distance / WALK + .25;
+        const launching = this.walkTime < START;
+        const continuous = this.activeAction === this.actions.start;
+        this._play(launching ? 'start' : 'walk', continuous ? 0 : .12);
+        this.activeAction.timeScale = 0;
+        this.activeAction.time = launching ? this.walkTime : (this.walkTime - START) % 1;
       }
+      this.mixer.update(dt);
     }
+    for (const {bone, shadow} of this.soles) {
+      if (!bone) continue;
+      shadow.position.set(bone.position.x, .016, bone.position.z+.04);
+      shadow.material.opacity = THREE.MathUtils.clamp(1.5 - 6 * bone.position.y, 0, 1);
+    }
+    this.sunDisc.visible = this.simpleShadows && !this.isNight;
+    const {x,z} = this.root.position;
+    this.sunDisc.position.set(x-.19,.047,z-.56);
     this.updateCamera(dt);
   }
 
@@ -215,14 +280,12 @@ export class PlayerController {
       this.camera.lookAt(look[0], look[1], look[2]);
       return;
     }
-    const px = this.root.position.x, pz = this.root.position.z;
-    const wide = this.camera.aspect > 2;
-    const distance = wide ? 4.5 : this.camDist;
-    const h = Math.sin(this.camPitch) * distance;
-    const d = Math.cos(this.camPitch) * distance;
-    const cx = px - Math.sin(this.camYaw) * d;
-    const cz = pz - Math.cos(this.camYaw) * d;
-    this.camera.position.set(cx, 1.55 + h, cz);
-    this.camera.lookAt(px, wide ? 1.32 : 1.15, pz);
+    const { x, y, z } = this.root.position;
+    const { back, right, aim } = this.frame;
+    const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
+    const d = Math.cos(this.camPitch) * back;
+    this.camera.position.set(x - fx*d - fz*right, y + 1.46 + back*Math.sin(this.camPitch),
+      z - fz*d + fx*right);
+    this.camera.lookAt(x - fz*aim, y + 1.01, z + fx*aim);
   }
 }

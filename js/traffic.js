@@ -1,3 +1,4 @@
+import { buildVehicle } from './vehicles.js';
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -14,15 +15,19 @@ export class TrafficSystem {
   }
 
   async loadTemplates() {
-    const [pa, pb, pc, sedan, suv] = await Promise.all([
+    const [pa, pb, pc] = await Promise.all([
       this.gltfLoader.loadAsync('./models/ped_v2_a.glb'),
       this.gltfLoader.loadAsync('./models/ped_v2_b.glb'),
       this.gltfLoader.loadAsync('./models/ped_v2_c.glb'),
-      this.gltfLoader.loadAsync('./models/car_v2_sedan.glb'),
-      this.gltfLoader.loadAsync('./models/car_v2_suv.glb'),
     ]);
     this.pedTemplates = [pa, pb, pc];
-    this.carTemplates = [sedan.scene, suv.scene];
+    this.carTemplates = [buildVehicle(), buildVehicle(true)];
+  }
+
+  setNight(night) {
+    for (const car of this.carTemplates) car.traverse(o => {
+      if (o.material?.name === 'Lamps') o.material.color.setScalar(night ? 5 : .83);
+    });
   }
 
   spawnNear(world, px, pz, contact) {
@@ -44,10 +49,15 @@ export class TrafficSystem {
       .filter(r => r.distance < 420)
       .slice(0, 14);
 
+    // Positions along the opening road from the approved camera study.
+    const opening = nearRoads.find(r => r.id === 709885822);
+    const along = f => (f + 34.579) / opening.len;
+    if (opening) nearRoads.splice(-1,1,{...opening, follower:true});
     nearRoads.forEach((r, idx) => {
-      const tpl = this.carTemplates[idx % this.carTemplates.length];
+      const main = r.id === 709885822;
+      const tpl = this.carTemplates[main ? 0 : idx % this.carTemplates.length];
       const car = tpl.clone(true);
-      const col = new THREE.Color(CAR_COLORS[idx % CAR_COLORS.length]);
+      const col = new THREE.Color(main && !r.follower ? 0x384456 : CAR_COLORS[idx % CAR_COLORS.length]);
       car.traverse((o) => {
         if (!o.isMesh) return;
         o.castShadow = true;
@@ -58,16 +68,23 @@ export class TrafficSystem {
         }
       });
       const shade = contact.clone();
-      shade.scale.set(2.1, 1, 4.6);
-      shade.position.y = 0.035;
+      shade.scale.set(2.86, 1, 5.25);
+      shade.position.y = 0.021;
       car.add(shade);
       this.scene.add(car);
       if (r.len > 65 && r.w >= 6 && idx < 6) {
         const [a,b] = r.pts;
         const dx=b[0]-a[0], dz=b[1]-a[1];
         const parking = car.clone(true);
-        const offset = r.w/2-1.05;
-        parking.position.set(a[0]+dx*.47-dz/r.len*offset,.045,a[1]+dz*.47+dx/r.len*offset);
+        if (main) parking.traverse(o => {
+          if (o.material?.name === 'CarPaint' || o.material?.name === 'Lamps') {
+            o.material = o.material.clone();
+            o.material.color.setHex(o.material.name === 'Lamps' ? 0x767676 : 0xf2f1ec);
+          }
+        });
+        const offset = main ? 2.08 : r.w/2-1.05;
+        const location = main ? along(14) : .47;
+        parking.position.set(a[0]+dx*location-dz/r.len*offset,.04,a[1]+dz*location+dx/r.len*offset);
         parking.rotation.y = Math.atan2(dx,dz);
         this.scene.add(parking);
       }
@@ -75,10 +92,10 @@ export class TrafficSystem {
         mesh: car,
         pts: r.pts,
         seg: 0,
-        t: (0.69 + idx * 0.27) % 1,
-        dir: (idx % 2 === 0) ? 1 : -1,
-        speed: 7.0 + (idx % 4) * 1.4,
-        laneOff: r.len > 65 && r.w >= 6 && idx < 6 ? -1 : ((r.w || 8) >= 8 ? 1.8 : 0.9) * (idx % 2 === 0 ? 1 : -1),
+        t: main ? along(r.follower ? 30 : 7.7) : (0.69 + idx * 0.27) % 1,
+        dir: main ? -1 : (idx % 2 === 0) ? 1 : -1,
+        speed: main ? 6 : 7.0 + (idx % 4) * 1.4,
+        laneOff: main ? (r.follower ? -1.53 : -1.80) : r.len > 65 && r.w >= 6 && idx < 6 ? -1 : ((r.w || 8) >= 8 ? 1.8 : 0.9) * (idx % 2 === 0 ? 1 : -1),
       });
     });
 
@@ -87,13 +104,19 @@ export class TrafficSystem {
       .filter(r => r.distance < 280)
       .slice(0, 16);
 
+    const path = nearPaths.find(r => r.id === 709885822);
+    if (path && opening) {
+      path.study = [-.36,16.55,1.67];
+      nearPaths.splice(-3,3,...[[-8.77,9.24,1.78],[-8.68,23.4,1.62],[.47,31.14,1.82]]
+        .map(study => ({ ...path, study })));
+    }
     nearPaths.forEach((r, idx) => {
       const tpl = this.pedTemplates[idx % this.pedTemplates.length];
       const mesh = SkeletonUtils.clone(tpl.scene);
       const box = new THREE.Box3().setFromObject(mesh);
       const h = box.max.y - box.min.y;
       if (h > 0.1) {
-        mesh.scale.setScalar((1.64 + (idx % 3) * 0.05) / h);
+        mesh.scale.setScalar((r.study?.[2] ?? (1.64 + (idx % 3) * 0.05)) / h);
         box.setFromObject(mesh);
         mesh.position.y = -box.min.y;
       }
@@ -123,10 +146,10 @@ export class TrafficSystem {
         act.time = (idx * 0.37) % Math.max(0.1, walkClip.duration);
         act.play();
       }
-      const sideOff = r.drivable ? ((r.w || 8) * 0.5 + 1.35) * (idx % 2 === 0 ? 1 : -1) : 0;
+      const sideOff = r.study ? r.study[0]+4.4 : r.drivable ? ((r.w || 8) * 0.5 + 1.35) * (idx % 2 === 0 ? 1 : -1) : 0;
       this.peds.push({
         wrap, mixer, pts: r.pts, seg: 0,
-        t: (0.53 + idx * 0.31) % 1,
+        t: r.study ? along(r.study[1]) : (0.53 + idx * 0.31) % 1,
         dir: (idx % 2 === 0) ? 1 : -1,
         speed: 1.25 + (idx % 3) * 0.18,
         sideOff,
@@ -165,7 +188,7 @@ export class TrafficSystem {
       const p = this._advance(c, dt);
       if (p) {
         c.mesh.position.set(p.x, 0.04, p.z);
-        c.mesh.rotation.y = p.yaw;
+        c.mesh.rotation.y = p.yaw + Math.PI;
         c.mesh.visible = c.mesh.position.distanceTo(origin) < range*1.6;
       }
     }

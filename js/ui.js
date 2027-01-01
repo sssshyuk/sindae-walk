@@ -90,7 +90,7 @@ export function initUI({ manifest, player, world, onToggleNight }) {
     const dx = e.clientX - lastX, dy = e.clientY - lastY;
     lastX = e.clientX; lastY = e.clientY;
     player.camYaw -= dx * 0.0065;
-    player.camPitch = Math.max(0.06, Math.min(0.85, player.camPitch + dy * 0.005));
+    player.camPitch = Math.max(-0.14, Math.min(0.85, player.camPitch + dy * 0.005));
   });
   window.addEventListener('pointerup', (e) => { if (e.pointerId === dragId) dragId = null; });
   window.addEventListener('pointercancel', (e) => { if (e.pointerId === dragId) dragId = null; });

@@ -6,13 +6,13 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { finish, cascades } from './finish.js';
+import { finish, cascades } from './finish.js?v=3';
 
-import { createMaterialLibrary } from './materials.js';
-import { WorldBuilder } from './world.js';
-import { PlayerController } from './player.js';
-import { TrafficSystem } from './traffic.js';
-import { initUI } from './ui.js';
+import { createMaterialLibrary } from './materials.js?v=3';
+import { WorldBuilder } from './world.js?v=3';
+import { PlayerController } from './player.js?v=3';
+import { TrafficSystem } from './traffic.js?v=3';
+import { initUI } from './ui.js?v=3';
 
 const loaderEl = document.getElementById('loader');
 const loaderMsg = document.getElementById('loaderMsg');
@@ -30,25 +30,25 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.96;
+renderer.toneMappingExposure = 0.91;
 
 const scene = new THREE.Scene();
 const dayFogCol = new THREE.Color(0xc2d2e2);
 const nightFogCol = new THREE.Color(0x14223a);
 scene.background = dayFogCol.clone();
-scene.fog = new THREE.FogExp2(dayFogCol.getHex(), 0.0036);
+scene.fog = new THREE.FogExp2(dayFogCol.getHex(), 0.0048);
 
-const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.25, 1100);
+const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.25, 1100);
 
 // Physical Sun + Hemisphere Fill (balanced so hero front & back look uniform!)
-const hemi = new THREE.HemisphereLight(0xe6f0fc, 0x847d75, 1.08);
+const hemi = new THREE.HemisphereLight(0xe6f0fc, 0x847d75, 0.81);
 scene.add(hemi);
 
-const fillLight = new THREE.DirectionalLight(0xf2f6ff, 0.42);
+const fillLight = new THREE.DirectionalLight(0xf2f6ff, 0.27);
 fillLight.position.set(-75, 55, -80);
 scene.add(fillLight);
-const sun = new THREE.DirectionalLight(0xfff4e2, 2.05);
-sun.position.set(85, 125, 55);
+const sun = new THREE.DirectionalLight(0xfff4e2, 3.15);
+sun.position.set(32.3, 125, 94.8);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.camera.near = 10;
@@ -102,7 +102,7 @@ try {
     scene.environment = dayEnv;
     scene.background = dayEnv;
     scene.backgroundBlurriness = 0.05;
-    scene.environmentIntensity = 0.75;
+    scene.environmentIntensity = 0.55;
   }
 
   setProgress(45, '신대지구 실사 건물과 거리를 짓는 중...');
@@ -122,12 +122,12 @@ try {
   let isNight = false;
   let ui = null;
 
-  // === Automatic Quality Tier (Desktop = high w/ planar reflection; Fold & Phones = low w/ env-map + streak decals) ===
+  // === Automatic Quality Tier (Desktop = high w/ planar reflection; Fold & Phones = medium w/ env-map + streak decals) ===
   function detectDefaultTier() {
     const w = window.innerWidth, h = window.innerHeight;
     const isCoarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     const isMobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-    // Fold (884x1104) and phones (390x844, 844x390) default to 'low'; Desktop (>1024w & >600h) defaults to 'high'
+    // Fold (884x1104) and phones (390x844, 844x390) default to 'medium'; Desktop (>1024w & >600h) defaults to 'high'
     if (w <= 1024 || h <= 560 || isCoarse || isMobileUA) return 'medium';
     return 'high';
   }
@@ -158,6 +158,7 @@ try {
     }
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     setEffects(tier);
+    player.simpleShadows = tier !== 'high';
     shadows.enable(tier === 'high');
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(window.innerWidth, window.innerHeight);
@@ -170,9 +171,10 @@ try {
     isNight = night;
     mats.setNight(night);
     player.setNight(night);
+    traffic.setNight(night);
     world.setRoadReflectorVisible(night && qualityTier === 'high');
     if (ui && ui.setNightUI) ui.setNightUI(night);
-    fillLight.intensity = night ? 0.38 : 0.42;
+    fillLight.intensity = night ? 0.38 : 0.27;
     if (night) {
       if (!nightEnv) nightEnv = await loadHdri('./hdri/night.hdr').catch(() => null);
       if (!isNight) return;
@@ -192,15 +194,15 @@ try {
     } else {
       scene.environment = dayEnv;
       scene.background = dayEnv || dayFogCol;
-      scene.environmentIntensity = 0.75;
+      scene.environmentIntensity = 0.55;
       scene.fog.color.copy(dayFogCol);
-      scene.fog.density = 0.0036;
-      sun.intensity = 2.05;
+      scene.fog.density = 0.0048;
+      sun.intensity = 3.15;
       sun.color.setHex(0xfff4e2);
-      hemi.intensity = 1.08;
+      hemi.intensity = 0.81;
       hemi.color.setHex(0xe4effc);
       hemi.groundColor.setHex(0x7c766e);
-      renderer.toneMappingExposure = 0.96;
+      renderer.toneMappingExposure = 0.91;
       bloomPass.strength = 0.14;
       bloomPass.threshold = 0.92;
     }
@@ -259,7 +261,7 @@ try {
     setDebugCaptureShift(sideMeters, fwdMeters = 0) {
       if (!sideMeters && !fwdMeters) {
         if (savedCapturePos) {
-          player.root.position.set(savedCapturePos.x, 0, savedCapturePos.z);
+          player.root.position.set(savedCapturePos.x, player.root.position.y, savedCapturePos.z);
           savedCapturePos = null;
         }
         return;
@@ -272,7 +274,7 @@ try {
       const rx = -fz, rz = fx;
       player.root.position.set(
         savedCapturePos.x + rx * sideMeters + fx * fwdMeters,
-        0,
+        player.root.position.y,
         savedCapturePos.z + rz * sideMeters + fz * fwdMeters
       );
     },
@@ -321,7 +323,7 @@ try {
     traffic.update(dt, player.root.position, qualityTier);
     if (ui && ui.update) ui.update(); else if (ui && ui.drawMinimap) ui.drawMinimap();
 
-    sun.position.set(player.root.position.x + 85, 125, player.root.position.z + 55);
+    sun.position.set(player.root.position.x + 32.3, 125, player.root.position.z + 94.8);
     sun.target.position.set(player.root.position.x, 0, player.root.position.z);
     sun.target.updateMatrixWorld();
 
@@ -346,7 +348,7 @@ try {
   window.addEventListener('resize', () => {
     const w = window.innerWidth, h = window.innerHeight;
     camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    player.resizeCamera();
     shadows.resize();
     const targetTier = fpsAutoDowngraded ? qualityTier : detectDefaultTier();
     if (targetTier !== qualityTier) {

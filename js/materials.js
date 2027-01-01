@@ -174,8 +174,8 @@ varying vec3 vIntWorldNormal;
   vec3 roomCol = texture2D(uInteriorAtlas, tileOff + sampleUv * 0.5).rgb * shade;
   // Crisp glass Fresnel reflection tint over the furnished interior
   float fres = pow(1.0 - clamp(abs(dot(-viewRay, intN)), 0.0, 1.0), 3.0);
-  vec3 glassTint = mix(vec3(0.68, 0.78, 0.88), vec3(0.14, 0.22, 0.36), uNight);
-  vec3 finalGlass = mix(roomCol * mix(0.86, 1.08, uNight), glassTint, clamp(fres * 0.48 + 0.06, 0.0, 0.62));
+  vec3 glassTint = mix(vec3(0.27, 0.33, 0.41), vec3(0.14, 0.22, 0.36), uNight);
+  vec3 finalGlass = mix(roomCol * mix(0.51, 0.88, uNight), glassTint, clamp(fres * 0.48 + 0.06, 0.0, 0.62));
   vec3 mullionCol = vec3(0.08, 0.09, 0.11);
   diffuseColor.rgb *= mix(mullionCol, finalGlass, frameMask);
 #endif
@@ -190,9 +190,26 @@ varying vec3 vIntWorldNormal;
         roughnessMap: asphRgh, roughness: 0.90, metalness: 0.04, vertexColors: true,
       });
       const sidewalk = new THREE.MeshStandardMaterial({
-        color: 0xbdb8ac, map: paveAlb, normalMap: paveNrm, normalScale: new THREE.Vector2(0.45, 0.45),
+        color: 0xb4b2ab, vertexColors: true, map: paveAlb, normalMap: paveNrm, normalScale: new THREE.Vector2(0.63, 0.63),
         roughnessMap: paveRgh, roughness: 0.88, metalness: 0.02,
       });
+      // Four slabs per UV repeat. Keep joint positions fixed while varying
+      // each slab and adding low-frequency surface wear across the seams.
+      sidewalk.onBeforeCompile = shader => {
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', `#include <common>
+            float slabValue(vec2 id) {
+              vec3 q=fract(id.xyx*vec3(.1031,.1030,.0973));
+              q+=dot(q,q.yzx+33.33);
+              return fract((q.x+q.y)*q.z);
+            }`)
+          .replace('#include <map_fragment>', `#include <map_fragment>
+            float slab=slabValue(floor(vMapUv*4.0));
+            float patina=texture2D(map,vMapUv*.37+vec2(.19,.46)).r;
+            float stain=texture2D(map,vMapUv*2.08+vec2(.12,.58)).r;
+            diffuseColor.rgb*=mix(.61,1.12,slab)*clamp(.25+1.6*patina+.97*stain,.62,1.17);
+          `);
+      };
       const grass = new THREE.MeshStandardMaterial({
         map: grassAlb, normalMap: grassNrm, normalScale: new THREE.Vector2(0.5, 0.5),
         roughness: 0.95, metalness: 0.0, vertexColors: true,
@@ -202,7 +219,7 @@ varying vec3 vIntWorldNormal;
         roughnessMap: concRgh, roughness: 0.88, metalness: 0.02, vertexColors: true,
       });
       const curb = new THREE.MeshStandardMaterial({
-        map: concAlb, color: 0xd0d3d8, roughness: 0.88, metalness: 0.02, vertexColors: true,
+        map: concAlb, color: 0xb8b9b7, roughness: 0.88, metalness: 0.02, vertexColors: true,
       });
       // One scored guide tile, repeated at a physical 30 cm pitch.
       const tile = document.createElement('canvas');
@@ -226,7 +243,7 @@ varying vec3 vIntWorldNormal;
       guide.colorSpace = THREE.SRGBColorSpace;
       guide.anisotropy = Math.min(8,renderer.capabilities.getMaxAnisotropy());
       const tactile = new THREE.MeshStandardMaterial({
-        map: guide, bumpMap: guide, bumpScale: .012, roughness: 0.76, metalness: 0.02,
+        map: guide, color: 0xe0daca, bumpMap: guide, bumpScale: .012, roughness: 0.76, metalness: 0.02,
       });
       const roadLineWhite = new THREE.MeshStandardMaterial({ color: 0xe8eae6, roughness: 0.78, metalness: 0.0 });
       const roadLineYellow = new THREE.MeshStandardMaterial({ color: 0xe6b226, roughness: 0.78, metalness: 0.0 });
@@ -243,7 +260,7 @@ varying vec3 vIntWorldNormal;
       const leafTex = await texLoader.loadAsync('./textures/leaf_cluster.png');
       leafTex.colorSpace = THREE.SRGBColorSpace;
       const shrubMat = new THREE.MeshStandardMaterial({
-        map: leafTex, color: 0xffffff, roughness: 0.72, metalness: 0.0,
+        map: leafTex, color: 0x859781, roughness: 0.72, metalness: 0.0,
         alphaTest: 0.35, transparent: false, side: THREE.DoubleSide, depthWrite: true,
       });
       const schoolGround = new THREE.MeshStandardMaterial({ color: 0xcab89a, roughness: 0.95, metalness: 0.0, vertexColors: true });
@@ -411,11 +428,11 @@ varying vec3 vIntWorldNormal;
         commGround.emissiveIntensity = isNight ? 1.05 : 0.025;
         house.emissiveIntensity = isNight ? 1.05 : 0.0;
         pubMat.emissiveIntensity = isNight ? 0.80 : 0.0;
-        signs.emissiveIntensity = isNight ? 2.35 : 0.16;
+        signs.emissiveIntensity = isNight ? 1.84 : 0.055;
         lampBulb.emissiveIntensity = isNight ? 3.8 : 0.15;
-        lampPool.opacity = isNight ? 0.42 : 0.0;
+        lampPool.opacity = isNight ? 0.32 : 0.0;
         storeSpill.opacity = isNight ? 0.50 : 0.0;
-        signGlow.opacity = isNight ? 0.42 : 0.0;
+        signGlow.opacity = isNight ? 0.32 : 0.0;
 
         // Asphalt puddle roughness mask at night!
         asphalt.roughnessMap = isNight ? asphWetRgh : asphRgh;

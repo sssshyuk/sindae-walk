@@ -1,6 +1,6 @@
-# 순천 신대지구 3D 산책 v2 — 에셋 출처 및 라이선스 (CREDITS)
+# 순천 신대지구 3D 산책 — 에셋 출처 및 라이선스 (CREDITS)
 
-모든 외부 PBR 텍스처, HDRI 하늘, 인체 베이스 메시, 지도 데이터는 무료 공개 라이선스(CC0 1.0 / ODbL / MIT)만을 사용하였으며, 저작권 사진·실제 상호·브랜드 로고는 일절 포함하지 않았습니다.
+지도, 인체 베이스, 재질, 코드에는 아래 출처별 조건이 적용됩니다. 주인공의 얼굴은 프로젝트 소유자가 제공한 사진에 기반하며 CC0 적용 대상에서 제외됩니다.
 
 ## 1. 지도 데이터
 - **OpenStreetMap** (Overpass API, 순천시 해룡면 신대지구 관계 9539648)
@@ -31,10 +31,12 @@
   - Khronos KTX-Software `toktx` v4.4.2 / Basis Universal KTX2 (Apache-2.0)
   - Google Draco Geometry Compression (Apache-2.0)
 
-## Hero Character Face Texture (v3)
-- **jeonha_v2.glb (Hero v3)**: Face albedo texture is camera/UV photo-projected in Blender directly from the owner's own reference character photo sheet (`/workspace/character_ref/ref_character_sheet.jpg`). All other meshes, PBR textures, HDRI skies, and libraries remain CC0 / MIT / Apache-2.0.
+## 4. 주인공의 얼굴과 보행 모델
+- 원본 `models/jeonha_v2.glb`의 얼굴은 프로젝트 소유자가 제공한 인물 사진을 UV에 투영한 것입니다. 기존 파일을 보존했습니다. 사진의 별도 이용에는 원 권리자의 허락이 필요합니다.
+- `models/jeonha_v3.glb`는 기존 모델에서 얼굴, 눈, 손, 피부와 모발 텍스처, 의류 재질을 재사용합니다. MPFB2와 Poly Haven 자료에는 위 CC0 조건이 적용됩니다. 체형과 헤어 카드, 후드티, 청바지, 운동화, 스키닝, 정지·출발·걷기·달리기 클립은 프로젝트에서 제작했습니다. 새 인체 스캔이나 외부 모션 캡처를 사용하지 않았습니다.
+- 현재 렌더링하는 세단과 SUV는 `js/vehicles.js`에서 새로 생성합니다. 분전함, 볼라드, 화단과 가로등도 자체 모델입니다. 지물과 간판의 일부는 구도 검토용 설계를 따라 배치했으며 현장 실측값과 다를 수 있습니다.
 
-## 이번 변경
+## 5. 거리와 렌더링
 - 저장소에 포함된 [Three.js](https://github.com/mrdoob/three.js/blob/r170/LICENSE) 및 addons의 GTAOPass, SMAAPass, CSM, ShaderPass를 사용한다. Three.js는 MIT 라이선스다. 각 모듈의 원본 고지와 셰이더 주석은 그대로 두었다.
-- 피부 미세 표면, 자전거, 맨홀, 전선, 전신주는 프로젝트 코드로 생성한다. 차량과 행인 변형은 위 기존 모델을 재사용한다. 별도 스캔이나 항공사진을 추가하지 않았다.
+- 피부 미세 표면, 자전거, 맨홀, 전선, 전신주는 프로젝트 코드로 생성한다. 행인 16명은 기존 인체 모델 3종을 변형했다. 별도 스캔이나 항공사진을 추가하지 않았다.
 - 지도 원본은 [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)이다. 자료 조사 결과는 [DATA.md](DATA.md)에 기록했다.

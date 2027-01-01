@@ -39,7 +39,7 @@ const geometry = {
   ])
 };
 
-export function streetProps(group) {
+export function streetProps(group, instanceBatches) {
   const batches = {bike:[],cover:[]};
   return {
     add(kind,x,y,z,yaw) {
@@ -52,6 +52,7 @@ export function streetProps(group) {
         list.forEach((matrix,i)=>mesh.setMatrixAt(i,matrix));
         mesh.castShadow = kind === 'bike';
         mesh.receiveShadow = true;
+        instanceBatches.push({mesh, transforms:mesh.instanceMatrix.array.slice()});
         group.add(mesh);
       }
     }
